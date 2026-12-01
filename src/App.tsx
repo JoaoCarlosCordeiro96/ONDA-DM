@@ -24,7 +24,7 @@ export default function App() {
   const [search,setSearch]=useState('')
   const [keyFilter,setKeyFilter]=useState('')
   const [bpmFilter,setBpmFilter]=useState('')
-  const [editing,setEditing]=useState<Song|null>(null)
+  const [editing,setEditing]=useState<Song|null>(null)\n  const [modalOpen,setModalOpen]=useState(false)
   const [form,setForm]=useState(EMPTY_FORM)
   const [sectionType,setSectionType]=useState(SECTION_TYPES[0])
   const [sectionNotes,setSectionNotes]=useState('')
@@ -56,13 +56,13 @@ export default function App() {
     catch(err){setNotice(err instanceof Error?err.message:'Não foi possível concluir.')}finally{setBusy(false)}}
   async function googleLogin(){setBusy(true);setNotice('');const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});if(error){setNotice(error.message);setBusy(false)}}
   async function logout(){await supabase.auth.signOut();setProfile(null);setSelected(null);setNotice('')}
-  function startNew(){setEditing(null);setForm(EMPTY_FORM);setNotice('')}
-  function startEdit(song:Song){setEditing(song);setForm({title:song.title,artist:song.artist,reference_version:song.reference_version||'',youtube_url:song.youtube_url||'',original_key:song.original_key||'',original_bpm:song.original_bpm?.toString()||''});setNotice('')}
+  function startNew(){setEditing(null);setForm(EMPTY_FORM);setModalOpen(true);setNotice('')}
+  function startEdit(song:Song){setModalOpen(true);setEditing(song);setForm({title:song.title,artist:song.artist,reference_version:song.reference_version||'',youtube_url:song.youtube_url||'',original_key:song.original_key||'',original_bpm:song.original_bpm?.toString()||''});setNotice('')}
   async function saveSong(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setNotice('')
     const payload={title:form.title.trim(),artist:form.artist.trim(),reference_version:form.reference_version.trim()||null,youtube_url:form.youtube_url.trim()||null,original_key:form.original_key.trim()||null,original_bpm:form.original_bpm?Number(form.original_bpm):null,updated_at:new Date().toISOString()}
     const result=editing?await supabase.from('songs').update(payload).eq('id',editing.id):await supabase.from('songs').insert({...payload,created_by:session?.user.id})
     if(result.error)setNotice('Não foi possível salvar: '+result.error.message)
-    else{await loadSongs();setEditing(null);setSelected(editing?.id||null);setNotice(editing?'Música atualizada.':'Música adicionada à biblioteca.')}
+    else{await loadSongs();setEditing(null);setModalOpen(false);setSelected(editing?.id||null);setNotice(editing?'Música atualizada.':'Música adicionada à biblioteca.')}
     setBusy(false)}
   async function deleteSong(song:Song){if(!window.confirm('Excluir “'+song.title+'” da biblioteca?'))return
     const {error}=await supabase.from('songs').delete().eq('id',song.id)
@@ -91,7 +91,7 @@ export default function App() {
       </div>
     </section>}
     {editing!==null||(!editing&&form!==EMPTY_FORM&&false)?null:null}
-    {((editing!==null)||form.title!==''||form.artist!=='')&&<div className="modal-backdrop" role="presentation"><section className="edit-modal"><div className="modal-heading"><div><p className="eyebrow">{editing?'EDITAR':'NOVA' } MÚSICA</p><h2>{editing?'Editar música':'Adicionar à biblioteca'}</h2></div><button className="icon-button" onClick={()=>setEditing(null)}><X size={18}/></button></div><form onSubmit={saveSong}><label>Título *</label><input value={form.title} onChange={e=>setForm({...form,title:e.target.value})} required/><label>Artista / Ministério *</label><input value={form.artist} onChange={e=>setForm({...form,artist:e.target.value})} required/><label>Versão de referência</label><input value={form.reference_version} onChange={e=>setForm({...form,reference_version:e.target.value})} placeholder="Ex.: versão ao vivo / álbum"/><label>Link do YouTube</label><input type="url" value={form.youtube_url} onChange={e=>setForm({...form,youtube_url:e.target.value})} placeholder="https://youtube.com/..."/><div className="modal-fields"><div><label>Tom original</label><select value={form.original_key} onChange={e=>setForm({...form,original_key:e.target.value})}><option value="">Selecione</option>{['C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B'].map(k=><option key={k}>{k}</option>)}</select></div><div><label>BPM original</label><input type="number" min="1" max="300" value={form.original_bpm} onChange={e=>setForm({...form,original_bpm:e.target.value})} placeholder="Ex.: 74"/></div></div><div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>{setEditing(null);setForm(EMPTY_FORM)}}>Cancelar</button><button type="submit" className="primary-button" disabled={busy}><Save size={16}/>{busy?'Salvando...':'Salvar música'}</button></div></form></section></div>}
+    {((editing!==null)||form.title!==''||form.artist!=='')&&<div className="modal-backdrop" role="presentation"><section className="edit-modal"><div className="modal-heading"><div><p className="eyebrow">{editing?'EDITAR':'NOVA' } MÚSICA</p><h2>{editing?'Editar música':'Adicionar à biblioteca'}</h2></div><button className="icon-button" onClick={()=>setModalOpen(false)}><X size={18}/></button></div><form onSubmit={saveSong}><label>Título *</label><input value={form.title} onChange={e=>setForm({...form,title:e.target.value})} required/><label>Artista / Ministério *</label><input value={form.artist} onChange={e=>setForm({...form,artist:e.target.value})} required/><label>Versão de referência</label><input value={form.reference_version} onChange={e=>setForm({...form,reference_version:e.target.value})} placeholder="Ex.: versão ao vivo / álbum"/><label>Link do YouTube</label><input type="url" value={form.youtube_url} onChange={e=>setForm({...form,youtube_url:e.target.value})} placeholder="https://youtube.com/..."/><div className="modal-fields"><div><label>Tom original</label><select value={form.original_key} onChange={e=>setForm({...form,original_key:e.target.value})}><option value="">Selecione</option>{['C','C#','Db','D','D#','Eb','E','F','F#','Gb','G','G#','Ab','A','A#','Bb','B'].map(k=><option key={k}>{k}</option>)}</select></div><div><label>BPM original</label><input type="number" min="1" max="300" value={form.original_bpm} onChange={e=>setForm({...form,original_bpm:e.target.value})} placeholder="Ex.: 74"/></div></div><div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>{setModalOpen(false);setEditing(null);setForm(EMPTY_FORM)}}>Cancelar</button><button type="submit" className="primary-button" disabled={busy}><Save size={16}/>{busy?'Salvando...':'Salvar música'}</button></div></form></section></div>}
     <footer className="footer"><span className="footer-dot"/> ONDA DM <span>•</span> Primeira versão em desenvolvimento</footer>
   </main>
 }
