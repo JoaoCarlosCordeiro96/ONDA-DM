@@ -1,0 +1,6 @@
+{
+  "id": "/", "name": "ONDA DM", "short_name": "ONDA DM",
+  "description": "Biblioteca musical e mapas de repertório.",
+  "start_url": "/", "scope": "/", "display": "standalone",
+  "background_color": "#101114", "theme_color": "#101114", "icons": []
+}
