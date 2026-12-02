@@ -22,8 +22,17 @@ Deno.serve(async (req) => {
     if (authError || !caller) return json({ error: "Sessão inválida." }, 401)
     const admin = createClient(url, serviceKey, { auth: { persistSession: false } })
     const { data: callerProfile, error: profileError } = await admin.from("profiles").select("role,status").eq("id", caller.id).maybeSingle()
-    if (profileError || callerProfile?.role !== "admin" || !["approved", "active"].includes(callerProfile.status)) {
-      return json({ error: "Acesso restrito a administradores ativos." }, 403)
+    if (profileError) {
+      console.error("ADMIN_PROFILE_QUERY_ERROR", profileError.message)
+      return json({ error: "Falha ao consultar perfil: " + profileError.message }, 500)
+    }
+    if (!callerProfile) {
+      console.error("ADMIN_PROFILE_NOT_FOUND", caller.id)
+      return json({ error: "Perfil não encontrado para o usuário autenticado." }, 403)
+    }
+    if (callerProfile.role !== "admin" || !["approved", "active"].includes(callerProfile.status)) {
+      console.error("ADMIN_PROFILE_FORBIDDEN", JSON.stringify({ role: callerProfile.role, status: callerProfile.status }))
+      return json({ error: "Acesso restrito. Perfil encontrado com role=" + callerProfile.role + " e status=" + callerProfile.status }, 403)
     }
     const body = await req.json()
     if (body.action === "list") {
