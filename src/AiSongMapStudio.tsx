@@ -1,38 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bot, Check, Clock3, FileEdit, Plus, RefreshCw, Search, Sparkles, Youtube } from 'lucide-react'
+import { ArrowLeft, Bot, Check, Clock3, FileEdit, Plus, RefreshCw, Search, Sparkles, Youtube, Trash2, Save, Send, X } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
+type Section = { section_type: string; section_number: number; confidence: 'high' | 'medium' | 'low'; notes: string }
 type Job = {
-  id: string
-  source_url: string
-  source_title: string | null
-  source_artist: string | null
+  id: string; source_url: string; source_title: string | null; source_artist: string | null
   status: 'queued' | 'processing' | 'awaiting_review' | 'manual_edit' | 'published'
-  stage: string
-  progress_detail: string | null
-  analysis_source: string | null
-  error_message: string | null
-  map_sections: Array<{ section_type: string; section_number?: number; confidence?: 'high' | 'medium' | 'low'; notes?: string }>
-  created_at: string
-  updated_at: string
+  stage: string; progress_detail: string | null; analysis_source: string | null; error_message: string | null
+  map_sections: Section[]; created_at: string; updated_at: string
 }
-
 type Tab = 'awaiting_review' | 'manual_edit' | 'published'
-
 const tabs: { id: Tab; label: string }[] = [
-  { id: 'awaiting_review', label: 'Aguardando revisão' },
-  { id: 'manual_edit', label: 'Edição manual' },
-  { id: 'published', label: 'Publicadas' },
+  { id: 'awaiting_review', label: 'Aguardando revisão' }, { id: 'manual_edit', label: 'Edição manual' }, { id: 'published', label: 'Publicadas' },
 ]
-
-const stageLabels: Record<string, string> = {
-  identifying: 'Identificação da música',
-  acquiring_source: 'Obtendo material de referência',
-  analyzing: 'Análise estrutural',
-  assembling: 'Montagem do mapa',
-  review: 'Disponível para revisão',
-  failed: 'Processamento interrompido',
-}
+const stageLabels: Record<string, string> = { identifying: 'Identificação da música', acquiring_source: 'Obtendo material de referência', analyzing: 'Análise estrutural', assembling: 'Montagem do mapa', review: 'Disponível para revisão', failed: 'Processamento interrompido', published: 'Publicado' }
+const blankSection = (): Section => ({ section_type: 'Introdução', section_number: 1, confidence: 'medium', notes: '' })
 
 export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
   const [jobs, setJobs] = useState<Job[]>([])
@@ -40,94 +22,92 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
   const [youtubeUrl, setYoutubeUrl] = useState('')
   const [notes, setNotes] = useState('')
   const [showNew, setShowNew] = useState(false)
   const [notice, setNotice] = useState('')
+  const [title, setTitle] = useState('')
+  const [artist, setArtist] = useState('')
+  const [sections, setSections] = useState<Section[]>([])
 
+  async function action(payload: Record<string, unknown>) {
+    const { data, error } = await supabase.functions.invoke('ai-song-map-studio', { body: payload })
+    if (error) throw error
+    if (data?.error) throw new Error(data.error)
+    return data
+  }
   async function loadJobs(isRefresh = false) {
-    if (isRefresh) setRefreshing(true)
-    else setLoading(true)
+    if (isRefresh) setRefreshing(true); else setLoading(true)
     const { data, error } = await supabase.from('ai_song_map_jobs')
       .select('id,source_url,source_title,source_artist,status,stage,progress_detail,analysis_source,error_message,map_sections,created_at,updated_at')
       .order('created_at', { ascending: true })
     if (error) setNotice('Não foi possível carregar as análises: ' + error.message)
-    else {
-      const rows = (data || []) as Job[]
-      setJobs(rows)
-      if (selectedId && !rows.some(row => row.id === selectedId)) setSelectedId(null)
-    }
-    setLoading(false)
-    setRefreshing(false)
+    else setJobs((data || []) as Job[])
+    setLoading(false); setRefreshing(false)
   }
-
   useEffect(() => { void loadJobs() }, [])
-
-  const visibleJobs = useMemo(() => jobs
-    .filter(job => job.status === tab)
-    .filter(job => ((job.source_title || '') + ' ' + (job.source_artist || '')).toLowerCase().includes(search.toLowerCase())),
-    [jobs, tab, search])
+  const visibleJobs = useMemo(() => jobs.filter(job => job.status === tab)
+    .filter(job => ((job.source_title || '') + ' ' + (job.source_artist || '')).toLowerCase().includes(search.toLowerCase())), [jobs, tab, search])
   const selected = visibleJobs.find(job => job.id === selectedId) || visibleJobs[0] || null
+  useEffect(() => {
+    setTitle(selected?.source_title || '')
+    setArtist(selected?.source_artist || '')
+    setSections((selected?.map_sections || []).map(section => ({ ...section, section_number: section.section_number || 1, confidence: section.confidence || 'medium', notes: section.notes || '' })))
+  }, [selected?.id, selected?.updated_at])
 
-  function submitAnalysis(event: React.FormEvent) {
-    event.preventDefault()
-    setNotice('A interface está pronta. O envio para análise será ativado junto com a função segura de processamento de IA.')
+  async function submitAnalysis(event: React.FormEvent) {
+    event.preventDefault(); setSaving(true); setNotice('')
+    try {
+      const result = await action({ action: 'create', source_url: youtubeUrl, notes })
+      setYoutubeUrl(''); setNotes(''); setShowNew(false); setTab('awaiting_review')
+      await loadJobs(true); setSelectedId(result.job.id)
+      setNotice('Solicitação registrada. O processamento automático ainda não está conectado; a análise está na fila.')
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível criar a análise.') }
+    finally { setSaving(false) }
+  }
+  async function saveReview() {
+    if (!selected) return
+    setSaving(true); setNotice('')
+    try {
+      await action({ action: 'save', job_id: selected.id, source_title: title, source_artist: artist, map_sections: sections })
+      await loadJobs(true); setTab('manual_edit'); setSelectedId(selected.id); setNotice('Alterações salvas na edição manual.')
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível salvar.') }
+    finally { setSaving(false) }
+  }
+  async function rejectReview() {
+    if (!selected) return
+    setSaving(true); setNotice('')
+    try { await action({ action: 'reject', job_id: selected.id }); await loadJobs(true); setTab('manual_edit'); setSelectedId(selected.id); setNotice('Análise devolvida para edição manual.') }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível devolver a análise.') }
+    finally { setSaving(false) }
+  }
+  async function publishReview() {
+    if (!selected || !window.confirm('Aprovar e publicar este mapa na biblioteca compartilhada?')) return
+    setSaving(true); setNotice('')
+    try { await action({ action: 'publish', job_id: selected.id }); await loadJobs(true); setTab('published'); setSelectedId(selected.id); setNotice('Mapa publicado na biblioteca compartilhada.') }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível publicar.') }
+    finally { setSaving(false) }
   }
 
   return <section className="ai-studio">
-    <div className="ai-studio-heading">
-      <div>
-        <p className="eyebrow">FERRAMENTA EXCLUSIVA PARA ADMINISTRADORES</p>
-        <h1>Estúdio <span>IA.</span></h1>
-        <p className="intro">Análise estrutural, revisão editorial e publicação de mapas musicais.</p>
-      </div>
-      <button className="secondary-button" onClick={onBack}><ArrowLeft size={15}/> Voltar à biblioteca</button>
-    </div>
-
-    <div className="ai-studio-intro-card">
-      <div className="ai-studio-intro-icon"><Sparkles size={20}/></div>
-      <div><strong>Seu fluxo de mapas começa aqui.</strong><p>Envie uma referência do YouTube, acompanhe a análise e revise cada seção antes de publicar na biblioteca.</p></div>
-      <button className="primary-button" onClick={() => setShowNew(value => !value)}><Plus size={16}/> Nova análise</button>
-    </div>
-
-    {showNew && <form className="ai-new-analysis" onSubmit={submitAnalysis}>
-      <div className="ai-form-title"><Youtube size={18}/><div><strong>Nova análise musical</strong><small>Informe o vídeo de referência e, se quiser, uma orientação para esta análise.</small></div></div>
-      <label>Link do YouTube</label>
-      <input type="url" value={youtubeUrl} onChange={event => setYoutubeUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=..." required />
-      <label>Orientações adicionais <span>(opcional)</span></label>
-      <textarea value={notes} onChange={event => setNotes(event.target.value)} placeholder="Ex.: atenção à repetição do refrão final..." rows={3}/>
-      <div className="ai-form-footer"><small>As orientações serão usadas somente nesta análise e descartadas ao final.</small><button className="primary-button" type="submit" disabled>Enviar para análise <Sparkles size={15}/></button></div>
-      <p className="ai-coming-soon">O envio será habilitado quando a função segura de processamento estiver conectada.</p>
-    </form>}
-
-    <div className="ai-studio-toolbar">
-      <div className="ai-tabs">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'ai-tab active' : 'ai-tab'} onClick={() => { setTab(item.id); setSelectedId(null) }}>{item.label}<span>{jobs.filter(job => job.status === item.id).length}</span></button>)}</div>
-      <button className="icon-button" title="Atualizar fila" onClick={() => void loadJobs(true)} disabled={refreshing}><RefreshCw size={16}/></button>
-    </div>
-
+    <div className="ai-studio-heading"><div><p className="eyebrow">FERRAMENTA EXCLUSIVA PARA ADMINISTRADORES</p><h1>Estúdio <span>IA.</span></h1><p className="intro">Análise estrutural, revisão editorial e publicação de mapas musicais.</p></div><button className="secondary-button" onClick={onBack}><ArrowLeft size={15}/> Voltar à biblioteca</button></div>
+    <div className="ai-studio-intro-card"><div className="ai-studio-intro-icon"><Sparkles size={20}/></div><div><strong>Seu fluxo de mapas começa aqui.</strong><p>Envie uma referência do YouTube, acompanhe a análise e revise cada seção antes de publicar na biblioteca.</p></div><button className="primary-button" onClick={() => setShowNew(value => !value)}><Plus size={16}/> Nova análise</button></div>
+    {showNew && <form className="ai-new-analysis" onSubmit={submitAnalysis}><div className="ai-form-title"><Youtube size={18}/><div><strong>Nova análise musical</strong><small>Informe o vídeo de referência e, se quiser, uma orientação para esta análise.</small></div></div><label>Link do YouTube</label><input type="url" value={youtubeUrl} onChange={event => setYoutubeUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=..." required/><label>Orientações adicionais <span>(opcional)</span></label><textarea value={notes} onChange={event => setNotes(event.target.value)} placeholder="Ex.: atenção à repetição do refrão final..." rows={3}/><div className="ai-form-footer"><small>As orientações serão descartadas após o processamento.</small><button className="primary-button" type="submit" disabled={saving}>{saving ? 'Enviando...' : 'Registrar análise'} <Send size={15}/></button></div></form>}
+    <div className="ai-studio-toolbar"><div className="ai-tabs">{tabs.map(item => <button key={item.id} className={tab === item.id ? 'ai-tab active' : 'ai-tab'} onClick={() => { setTab(item.id); setSelectedId(null) }}>{item.label}<span>{jobs.filter(job => job.status === item.id).length}</span></button>)}</div><button className="icon-button" title="Atualizar fila" onClick={() => void loadJobs(true)} disabled={refreshing}><RefreshCw size={16}/></button></div>
     {notice && <p className="notice">{notice}</p>}
-    <div className="ai-studio-workspace">
-      <aside className="ai-job-panel">
-        <div className="ai-job-search"><Search size={15}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar música ou artista"/></div>
-        {loading ? <p className="muted">Carregando análises...</p> : visibleJobs.length === 0 ? <div className="ai-empty"><Bot size={26}/><strong>Nenhuma análise nesta fila</strong><span>Quando uma análise chegar a esta etapa, ela aparecerá aqui.</span></div> : visibleJobs.map(job => <button key={job.id} className={selected?.id === job.id ? 'ai-job-row selected' : 'ai-job-row'} onClick={() => setSelectedId(job.id)}>
-          <span className="ai-job-status"><Clock3 size={13}/>{job.status === 'awaiting_review' ? 'Aguardando revisão' : job.status === 'manual_edit' ? 'Edição manual' : 'Publicada'}</span>
-          <strong>{job.source_title || 'Título ainda não identificado'}</strong><small>{job.source_artist || 'Artista não identificado'}</small>
-          <span className="ai-job-date">{new Date(job.created_at).toLocaleDateString('pt-BR')}</span>
-        </button>)}
-      </aside>
-
-      <section className="ai-review-panel">
-        {!selected ? <div className="ai-empty ai-review-empty"><FileEdit size={30}/><strong>Área de revisão</strong><span>Selecione uma análise na lista para conferir o mapa musical.</span></div> : <>
-          <div className="ai-review-heading"><div><p className="eyebrow">REVISÃO DO MAPA</p><h2>{selected.source_title || 'Música sem título identificado'}</h2><p>{selected.source_artist || 'Artista não identificado'}</p></div><span className="ai-source-pill">{selected.analysis_source === 'video' ? 'Análise do vídeo' : selected.analysis_source === 'lyrics' ? 'Fonte de letra' : 'Fonte não definida'}</span></div>
-          {(selected.status === 'queued' || selected.status === 'processing') && <div className="ai-progress"><strong>{stageLabels[selected.stage] || selected.stage}</strong><p>{selected.progress_detail || 'A análise ainda está em andamento.'}</p></div>}
-          {selected.error_message && <div className="ai-error"><strong>Não foi possível concluir a análise</strong><p>{selected.error_message}</p><small>Etapa: {stageLabels[selected.stage] || selected.stage}</small></div>}
-          <div className="ai-preview-title"><div><p className="eyebrow">PRÉVIA DO MAPA</p><h3>Estrutura musical</h3></div><span>{selected.map_sections?.length || 0} seções</span></div>
-          {selected.map_sections?.length ? <div className="ai-map-preview">{selected.map_sections.map((section, index) => <article className="ai-map-section" key={index}><div><strong>{section.section_type} {section.section_number || ''}</strong><span className={'ai-confidence ' + (section.confidence || 'medium')}>{section.confidence === 'high' ? 'Alta confiança' : section.confidence === 'low' ? 'Baixa confiança' : 'Confiança média'}</span></div>{section.notes && <p>{section.notes}</p>}</article>)}</div> : <div className="ai-empty ai-map-empty"><span>O mapa ainda não foi montado.</span></div>}
-          <div className="ai-review-footer"><small>Solicitada em {new Date(selected.created_at).toLocaleString('pt-BR')}</small><a href={selected.source_url} target="_blank" rel="noreferrer">Abrir referência ↗</a></div>
-          <div className="ai-editor-placeholder"><Check size={16}/><span>A edição, rejeição e aprovação serão conectadas na próxima etapa do fluxo.</span></div>
-        </>}
-      </section>
-    </div>
+    <div className="ai-studio-workspace"><aside className="ai-job-panel"><div className="ai-job-search"><Search size={15}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar música ou artista"/></div>
+      {loading ? <p className="muted">Carregando análises...</p> : visibleJobs.length === 0 ? <div className="ai-empty"><Bot size={26}/><strong>Nenhuma análise nesta fila</strong><span>Quando uma análise chegar a esta etapa, ela aparecerá aqui.</span></div> : visibleJobs.map(job => <button key={job.id} className={selected?.id === job.id ? 'ai-job-row selected' : 'ai-job-row'} onClick={() => setSelectedId(job.id)}><span className="ai-job-status"><Clock3 size={13}/>{job.status === 'awaiting_review' ? 'Aguardando revisão' : job.status === 'manual_edit' ? 'Edição manual' : 'Publicada'}</span><strong>{job.source_title || 'Título ainda não identificado'}</strong><small>{job.source_artist || 'Artista não identificado'}</small><span className="ai-job-date">{new Date(job.created_at).toLocaleDateString('pt-BR')}</span></button>)}
+    </aside><section className="ai-review-panel">{!selected ? <div className="ai-empty ai-review-empty"><FileEdit size={30}/><strong>Área de revisão</strong><span>Selecione uma análise na lista para conferir o mapa musical.</span></div> : <>
+      <div className="ai-review-heading"><div><p className="eyebrow">REVISÃO DO MAPA</p><h2>{selected.source_title || 'Música sem título identificado'}</h2><p>{selected.source_artist || 'Artista não identificado'}</p></div><span className="ai-source-pill">{selected.analysis_source === 'video' ? 'Análise do vídeo' : selected.analysis_source === 'lyrics' ? 'Fonte de letra' : 'Fonte não definida'}</span></div>
+      {(selected.status === 'queued' || selected.status === 'processing') && <div className="ai-progress"><strong>{stageLabels[selected.stage] || selected.stage}</strong><p>{selected.progress_detail || 'A análise ainda está em andamento.'}</p></div>}
+      {selected.error_message && <div className="ai-error"><strong>Não foi possível concluir a análise</strong><p>{selected.error_message}</p><small>Etapa: {stageLabels[selected.stage] || selected.stage}</small></div>}
+      <div className="ai-editor-fields"><label>Título<input value={title} onChange={event => setTitle(event.target.value)}/></label><label>Artista<input value={artist} onChange={event => setArtist(event.target.value)}/></label></div>
+      <div className="ai-preview-title"><div><p className="eyebrow">PRÉVIA DO MAPA</p><h3>Estrutura musical</h3></div><span>{sections.length} seções</span></div>
+      <div className="ai-map-preview">{sections.map((section, index) => <article className="ai-map-section" key={index}><div className="ai-section-edit-row"><input aria-label="Nome da seção" value={section.section_type} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, section_type: event.target.value } : item))}/><input aria-label="Número da seção" type="number" min="1" value={section.section_number} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, section_number: Number(event.target.value) } : item))}/><select aria-label="Confiança" value={section.confidence} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, confidence: event.target.value as Section['confidence'] } : item))}><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select><button className="icon-button danger" title="Remover seção" onClick={() => setSections(current => current.filter((_, i) => i !== index))}><Trash2 size={14}/></button></div><textarea value={section.notes} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, notes: event.target.value } : item))} placeholder="Anotações da seção (opcional)"/></article>)}</div>
+      <div className="ai-editor-actions"><button className="secondary-button" onClick={() => setSections(current => [...current, { ...blankSection(), section_number: current.filter(item => item.section_type === 'Introdução').length + 1 }])}><Plus size={14}/> Adicionar seção</button><button className="secondary-button" disabled={saving} onClick={() => void rejectReview()}><X size={14}/> Rejeitar análise</button><button className="secondary-button" disabled={saving} onClick={() => void saveReview()}><Save size={14}/> Salvar edição</button><button className="primary-button" disabled={saving || sections.length === 0 || selected.status === 'published'} onClick={() => void publishReview()}><Check size={15}/> Aprovar e publicar</button></div>
+      <div className="ai-review-footer"><small>Solicitada em {new Date(selected.created_at).toLocaleString('pt-BR')}</small><a href={selected.source_url} target="_blank" rel="noreferrer">Abrir referência ↗</a></div>
+    </>}</section></div>
   </section>
 }
