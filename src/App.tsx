@@ -97,6 +97,27 @@ export default function App() {
   const filtered=useMemo(()=>songs.filter(s=>(s.title+' '+s.artist).toLowerCase().includes(search.toLowerCase())&&(!keyFilter||s.original_key===keyFilter)&&(!bpmFilter||(s.original_bpm??0)>=Number(bpmFilter))),[songs,search,keyFilter,bpmFilter])
   const current=songs.find(s=>s.id===selected)||null
   if(loading)return <main className="app-shell"><p className="loading">Carregando ONDA DM...</p></main>
+  if(session&&approved&&liveMode&&activeSetlist)return <main className="live-screen">
+    <header className="live-screen-header">
+      <div className="live-screen-brand"><span className="live-indicator"/> AO VIVO <span className="live-setlist-name">{activeSetlist.title}</span></div>
+      <button type="button" className="live-exit-button" onClick={()=>setLiveMode(false)}>Sair do ao vivo <X size={15}/></button>
+      <nav className="live-song-nav" aria-label="Navegação das músicas">
+        {setlistSongs.map((song,i)=><a key={song.id} href={'#live-song-'+song.id} className="live-song-nav-item"><span>{String(i+1).padStart(2,'0')}</span>{song.title}</a>)}
+      </nav>
+    </header>
+    {notice&&<p className="live-notice" role="status">{notice}</p>}
+    {liveLoading&&<p className="live-loading">Carregando mapas musicais...</p>}
+    <div className="live-screen-content">
+      {setlistSongs.map((song,i)=>{const parts=liveSections.filter(s=>s.setlist_song_id===song.id);return <article className="live-screen-song" id={'live-song-'+song.id} key={song.id}>
+        <div className="live-screen-song-heading">
+          <span className="live-screen-song-number">{String(i+1).padStart(2,'0')}</span>
+          <div className="live-screen-song-title"><h1>{song.title}</h1><p>{song.artist}{song.reference_version?' · '+song.reference_version:''}</p></div>
+          <div className="live-screen-meta"><span>{song.musical_key||'Tom —'}</span><span>{song.bpm?song.bpm+' BPM':'BPM —'}</span></div>
+        </div>
+        {parts.length?<div className="live-screen-map">{parts.map(section=><section className="live-screen-section" key={section.id}><h2>{section.section_type} <small>{section.section_number}</small></h2>{section.notes?<p>{section.notes}</p>:<p className="live-screen-no-notes">Sem anotação</p>}</section>)}</div>:<p className="live-screen-no-map">Mapa musical não cadastrado para esta música.</p>}
+      </article>})}
+    </div>
+  </main>
   return <main className="app-shell">
     <header className="topbar"><a className="brand" href="/" aria-label="ONDA DM início"><span className="brand-mark"><Music2 size={19}/></span><span>ONDA <strong>DM</strong></span></a><span className="connection"><Wifi size={14}/> Acesso pela web</span></header>
     {!session?<section className="auth-layout"><div className="welcome auth-welcome"><p className="eyebrow">GESTÃO MUSICAL</p><h1>Seu repertório.<br/><span>Em perfeita sintonia.</span></h1><p className="intro">Biblioteca compartilhada, mapas musicais e setlists em um só lugar.</p></div><section className="auth-card"><div className="auth-tabs"><button className={mode==='login'?'tab active':'tab'} onClick={()=>{setMode('login');setNotice('')}}>Entrar</button><button className={mode==='signup'?'tab active':'tab'} onClick={()=>{setMode('signup');setNotice('')}}>Criar conta</button></div><h2>{mode==='login'?'Bem-vindo de volta':'Solicitar acesso'}</h2><p className="form-hint">{mode==='login'?'Entre com seu e-mail e senha.':'Novos cadastros precisam ser aprovados por um administrador.'}</p><form onSubmit={submitAuth}><label htmlFor="email">E-mail</label><input id="email" type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} required/><label htmlFor="password">Senha</label><input id="password" type="password" autoComplete={mode==='login'?'current-password':'new-password'} minLength={6} value={password} onChange={e=>setPassword(e.target.value)} required/><button className="primary-button" type="submit" disabled={busy}>{busy?'Aguarde...':mode==='login'?'Entrar':'Criar cadastro'} <ArrowRight size={16}/></button></form><div className="or-divider"><span>ou</span></div><button className="google-button" type="button" onClick={googleLogin} disabled={busy}><span className="google-g">G</span> Continuar com Google</button>{notice&&<p className="notice" role="status">{notice}</p>}</section></section>
