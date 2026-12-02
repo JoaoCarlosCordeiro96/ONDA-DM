@@ -1,6 +1,9 @@
 name: Deploy AI Song Map Studio
 
 on:
+  push:
+    branches:
+      - feature/ai-song-map-studio
   workflow_dispatch:
 
 permissions:
