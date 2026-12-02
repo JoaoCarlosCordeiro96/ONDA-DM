@@ -46,6 +46,58 @@ async function makeMap(text: string, apiKey: string, source: "audio" | "lyrics")
   })).filter((s: Section) => s.section_type) : []
   return { title: typeof parsed.title === "string" ? parsed.title.slice(0, 200) : null, artist: typeof parsed.artist === "string" ? parsed.artist.slice(0, 200) : null, sections }
 }
+
+async function getSupadataTranscript(videoUrl: string, apiKey: string): Promise<string> {
+  async function requestTranscript(mode: "auto" | "generate") {
+    const endpoint = new URL("https://api.supadata.ai/v1/transcript")
+    endpoint.searchParams.set("url", videoUrl)
+    endpoint.searchParams.set("lang", "pt")
+    endpoint.searchParams.set("text", "true")
+    endpoint.searchParams.set("mode", mode)
+    return await fetch(endpoint.toString(), { headers: { "x-api-key": apiKey } })
+  }
+  let response = await requestTranscript("auto")
+  let payload = await response.json()
+  if (response.status === 206 || payload?.error === "transcript-unavailable") {
+    response = await requestTranscript("generate")
+    payload = await response.json()
+  }
+  if (response.status === 202 && typeof payload?.jobId === "string") {
+    const jobId = payload.jobId
+    for (let attempt = 0; attempt < 35; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 2000))
+      const poll = await fetch(`https://api.supadata.ai/v1/transcript/${encodeURIComponent(jobId)}`, {
+        headers: { "x-api-key": apiKey },
+      })
+      payload = await poll.json()
+      if (!poll.ok) throw new Error(payload?.details || payload?.message || "Não foi possível consultar a transcrição no Supadata.")
+      if (payload.status === "completed") {
+        payload = payload.result || payload
+        response = poll
+        break
+      }
+      if (payload.status === "failed") throw new Error(payload?.error?.details || payload?.error?.message || "A transcrição do YouTube falhou.")
+    }
+    if (payload?.status === "queued" || payload?.status === "active") {
+      throw new Error("A transcrição ainda está sendo processada pelo Supadata. Aguarde um pouco e tente novamente.")
+    }
+  }
+  if (!response.ok) {
+    const message = payload?.details || payload?.message || payload?.error?.message
+    if (response.status === 401) throw new Error("A chave Supadata foi recusada. Confira o segredo SUPADATA_API_KEY no Supabase.")
+    if (response.status === 402) throw new Error("A conta Supadata está sem créditos disponíveis.")
+    if (response.status === 429) throw new Error("Limite de solicitações Supadata atingido. Aguarde e tente novamente.")
+    throw new Error(message || "Não foi possível obter a transcrição do YouTube.")
+  }
+  const transcript = typeof payload?.content === "string"
+    ? payload.content
+    : Array.isArray(payload?.content)
+      ? payload.content.map((part: { text?: string; content?: string }) => part.text || part.content || "").join(" ")
+      : ""
+  if (transcript.trim().length < 30) throw new Error("O vídeo não forneceu uma transcrição suficiente. Tente colar a letra manualmente.")
+  return transcript.trim().slice(0, 45000)
+}
+
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders })
   try {
@@ -84,7 +136,7 @@ Deno.serve(async req => {
     if (jobError) throw jobError
     if (!job) return json({ error: "Análise não encontrada." }, 404)
 
-    if (body.action === "analyze_audio" || body.action === "analyze_text") {
+    if (body.action === "analyze_audio" || body.action === "analyze_text" || body.action === "analyze_youtube") {
       const apiKey = Deno.env.get("OPENAI_API_KEY")
       if (!apiKey) return json({ error: "A chave OPENAI_API_KEY não está configurada no Supabase." }, 500)
       let sourceText = ""
