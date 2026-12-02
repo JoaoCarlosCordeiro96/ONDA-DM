@@ -145,3 +145,6 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 
 .setlist-reorder-controls{display:flex;flex-direction:column;gap:4px;flex:0 0 auto}.setlist-reorder-controls .icon-button{width:29px;height:27px}.setlist-reorder-controls .icon-button:disabled{opacity:.25;cursor:not-allowed}
 @media(max-width:650px){.setlist-song-row{gap:8px}.setlist-reorder-controls .icon-button{width:32px;height:30px}}
+
+.setlist-drag-handle{display:grid;place-items:center;flex:0 0 26px;width:26px;height:36px;padding:0;border:0;border-radius:7px;background:transparent;color:#858292;cursor:grab;touch-action:none}.setlist-drag-handle:hover{background:#302a40;color:#d5ccff}.setlist-drag-handle:active{cursor:grabbing}.setlist-song-row[draggable],.setlist-song-row{transition:border-color .15s,background .15s}.setlist-song-row:has(.setlist-drag-handle:active){border-color:#8e7bd0}
+@media(max-width:650px){.setlist-drag-handle{flex-basis:30px;width:30px;height:42px}}
