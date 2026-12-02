@@ -21,23 +21,27 @@ function videoId(value: string): string | null {
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
   } catch { return null }
 }
-async function makeMap(text: string, apiKey: string, source: "audio" | "lyrics" | "video") {
-  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Fonte: ${source}.`
-  const response = await fetch("https://api.openai.com/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "gpt-4.1-mini",
-      temperature: 0.1,
-      response_format: { type: "json_object" },
-      messages: [{ role: "system", content: prompt }, { role: "user", content: text.slice(0, 45000) }],
-    }),
+async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = false): Promise<string> {
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ role: "user", parts: contents }], generationConfig: { temperature: 0.1, ...(jsonMode ? { responseMimeType: "application/json" } : {}) } }),
   })
   const payload = await response.json()
-  if (!response.ok) throw new Error(payload?.error?.message || "Falha na análise estrutural.")
-  const raw = payload?.choices?.[0]?.message?.content
-  if (!raw) throw new Error("A IA não retornou uma estrutura válida.")
-  const parsed = JSON.parse(raw)
+  if (!response.ok) {
+    if (response.status === 429) throw new Error("Limite gratuito do Gemini atingido. Aguarde a renovação ou consulte os limites do projeto no AI Studio.")
+    if (response.status === 401 || response.status === 403) throw new Error("A chave GEMINI_API_KEY foi recusada. Confira a chave e o projeto no Google AI Studio.")
+    throw new Error(payload?.error?.message || "Falha ao consultar o Gemini.")
+  }
+  const text = payload?.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text || "").join("").trim()
+  if (!text) throw new Error("O Gemini não retornou conteúdo utilizável.")
+  return text
+}
+
+async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video") {
+  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Fonte: ${source}.`
+  const raw = await geminiGenerate([{ text: prompt }, { text: sourceText.slice(0, 45000) }], apiKey, true)
+  let parsed: Record<string, unknown>
+  try { parsed = JSON.parse(raw) } catch { throw new Error("O Gemini retornou uma estrutura inválida. Tente novamente.") }
   const sections = Array.isArray(parsed.sections) ? parsed.sections.slice(0, 100).map((s: Section) => ({
     section_type: String(s.section_type || "").trim().slice(0, 80),
     section_number: Number.isFinite(Number(s.section_number)) ? Number(s.section_number) : 1,
@@ -45,6 +49,28 @@ async function makeMap(text: string, apiKey: string, source: "audio" | "lyrics" 
     notes: typeof s.notes === "string" ? s.notes.slice(0, 500) : null,
   })).filter((s: Section) => s.section_type) : []
   return { title: typeof parsed.title === "string" ? parsed.title.slice(0, 200) : null, artist: typeof parsed.artist === "string" ? parsed.artist.slice(0, 200) : null, sections }
+}
+
+async function transcribeWithGemini(file: Blob, fileName: string, apiKey: string): Promise<string> {
+  const mimeType = file.type || "audio/mpeg"
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  const start = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files?key=" + encodeURIComponent(apiKey), {
+    method: "POST", headers: { "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(bytes.byteLength), "X-Goog-Upload-Header-Content-Type": mimeType, "Content-Type": "application/json" },
+    body: JSON.stringify({ file: { display_name: fileName.slice(0, 100) } }),
+  })
+  if (!start.ok) throw new Error((await start.text()) || "Não foi possível iniciar o envio do áudio ao Gemini.")
+  const uploadUrl = start.headers.get("x-goog-upload-url")
+  if (!uploadUrl) throw new Error("O Gemini não retornou o endereço de envio do áudio.")
+  const uploaded = await fetch(uploadUrl, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(bytes.byteLength), "Content-Type": mimeType }, body: bytes })
+  const uploadedPayload = await uploaded.json()
+  if (!uploaded.ok || !uploadedPayload?.file?.uri) throw new Error(uploadedPayload?.error?.message || "Falha ao enviar o áudio ao Gemini.")
+  const fileUri = uploadedPayload.file.uri
+  const googleFileName = uploadedPayload.file.name
+  try {
+    return await geminiGenerate([{ text: "Transcreva fielmente todo o conteúdo vocal audível deste áudio em português. Preserve a ordem das linhas e repetições. Não invente trechos inaudíveis. Retorne somente a transcrição, sem comentários." }, { fileData: { mimeType, fileUri } }], apiKey)
+  } finally {
+    if (googleFileName) await fetch("https://generativelanguage.googleapis.com/v1beta/" + googleFileName + "?key=" + encodeURIComponent(apiKey), { method: "DELETE" }).catch(() => undefined)
+  }
 }
 
 async function getSupadataTranscript(videoUrl: string, apiKey: string): Promise<string> {
@@ -137,8 +163,8 @@ Deno.serve(async req => {
     if (!job) return json({ error: "Análise não encontrada." }, 404)
 
     if (body.action === "analyze_audio" || body.action === "analyze_text" || body.action === "analyze_youtube") {
-      const apiKey = Deno.env.get("OPENAI_API_KEY")
-      if (!apiKey) return json({ error: "A chave OPENAI_API_KEY não está configurada no Supabase." }, 500)
+      const apiKey = Deno.env.get("GEMINI_API_KEY")
+      if (!apiKey) return json({ error: "A chave GEMINI_API_KEY não está configurada nos Secrets do Supabase." }, 500)
       let sourceText = ""
       let sourceKind: "audio" | "lyrics" | "video" = "lyrics"
       if (body.action === "analyze_youtube") {
@@ -154,15 +180,8 @@ Deno.serve(async req => {
         const { data: file, error: downloadError } = await db.storage.from("ai-song-audio").download(audioPath)
         if (downloadError || !file) throw new Error("Não foi possível acessar o áudio enviado.")
         if (file.size > 25 * 1024 * 1024) return json({ error: "O arquivo ultrapassa o limite de 25 MB." }, 413)
-        await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Transcrevendo o áudio...", audio_path: audioPath, updated_by: user.id }).eq("id", jobId)
-        const form = new FormData()
-        form.append("file", file, audioPath.split("/").pop() || "audio-upload.mp3")
-        form.append("model", "gpt-4o-mini-transcribe")
-        form.append("language", "pt")
-        const transcription = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form })
-        const transcriptPayload = await transcription.json()
-        if (!transcription.ok) throw new Error(transcriptPayload?.error?.message || "Falha ao transcrever o áudio.")
-        sourceText = String(transcriptPayload.text || "")
+        await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Transcrevendo o áudio com Gemini...", audio_path: audioPath, updated_by: user.id }).eq("id", jobId)
+        sourceText = await transcribeWithGemini(file, audioPath.split("/").pop() || "audio-upload", apiKey)
         sourceKind = "audio"
         await db.storage.from("ai-song-audio").remove([audioPath])
       } else {
