@@ -5,21 +5,46 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 }
-type Section = { section_type: string; section_number?: number; notes?: string | null; confidence?: string }
+type Section = { section_type: string; section_number: number; notes?: string | null; confidence?: string }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 })
 function videoId(value: string): string | null {
   try {
     const url = new URL(value)
-    const host = url.hostname.replace(/^www\./, "")
+    const host = url.hostname.replace(/^www\\./, "")
     let id = ""
     if (host === "youtu.be") id = url.pathname.split("/").filter(Boolean)[0] || ""
     else if (["youtube.com", "m.youtube.com", "music.youtube.com"].includes(host)) {
-      id = url.searchParams.get("v") || url.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || ""
+      id = url.searchParams.get("v") || url.pathname.match(/^\\/(?:embed|shorts|live)\\/([^/?]+)/)?.[1] || ""
     }
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
   } catch { return null }
+}
+async function makeMap(text: string, apiKey: string, source: "audio" | "lyrics") {
+  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Fonte: ${source}.`
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: "gpt-4.1-mini",
+      temperature: 0.1,
+      response_format: { type: "json_object" },
+      messages: [{ role: "system", content: prompt }, { role: "user", content: text.slice(0, 45000) }],
+    }),
+  })
+  const payload = await response.json()
+  if (!response.ok) throw new Error(payload?.error?.message || "Falha na análise estrutural.")
+  const raw = payload?.choices?.[0]?.message?.content
+  if (!raw) throw new Error("A IA não retornou uma estrutura válida.")
+  const parsed = JSON.parse(raw)
+  const sections = Array.isArray(parsed.sections) ? parsed.sections.slice(0, 100).map((s: Section) => ({
+    section_type: String(s.section_type || "").trim().slice(0, 80),
+    section_number: Number.isFinite(Number(s.section_number)) ? Number(s.section_number) : 1,
+    confidence: ["high", "medium", "low"].includes(s.confidence || "") ? s.confidence : "low",
+    notes: typeof s.notes === "string" ? s.notes.slice(0, 500) : null,
+  })).filter((s: Section) => s.section_type) : []
+  return { title: typeof parsed.title === "string" ? parsed.title.slice(0, 200) : null, artist: typeof parsed.artist === "string" ? parsed.artist.slice(0, 200) : null, sections }
 }
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders })
@@ -40,12 +65,14 @@ Deno.serve(async req => {
     const body = await req.json()
     if (body.action === "create") {
       const sourceUrl = typeof body.source_url === "string" ? body.source_url.trim() : ""
-      const id = videoId(sourceUrl)
-      if (!id) return json({ error: "Informe um link válido de vídeo do YouTube." }, 400)
+      const id = sourceUrl ? videoId(sourceUrl) : null
+      const mode = body.input_mode === "audio" ? "audio" : body.input_mode === "lyrics" ? "lyrics" : "youtube"
+      if (mode === "youtube" && !id) return json({ error: "Informe um link válido de vídeo do YouTube." }, 400)
       const { data, error } = await db.from("ai_song_map_jobs").insert({
-        source_url: sourceUrl, source_video_id: id, prompt_notes: typeof body.notes === "string" ? body.notes.slice(0, 2000) : null,
+        source_url: sourceUrl || `manual://${mode}`, source_video_id: id || `manual-${mode}`,
+        input_mode: mode, prompt_notes: typeof body.notes === "string" ? body.notes.slice(0, 2000) : null,
         created_by: user.id, updated_by: user.id, status: "queued", stage: "identifying",
-        progress_detail: "Solicitação recebida. A integração de análise automática ainda será conectada."
+        progress_detail: "Solicitação recebida. Aguardando material para análise."
       }).select("*").single()
       if (error) throw error
       await db.from("ai_song_map_events").insert({ job_id: data.id, actor_id: user.id, event_type: "created" })
@@ -56,6 +83,48 @@ Deno.serve(async req => {
     const { data: job, error: jobError } = await db.from("ai_song_map_jobs").select("*").eq("id", jobId).maybeSingle()
     if (jobError) throw jobError
     if (!job) return json({ error: "Análise não encontrada." }, 404)
+
+    if (body.action === "analyze_audio" || body.action === "analyze_text") {
+      const apiKey = Deno.env.get("OPENAI_API_KEY")
+      if (!apiKey) return json({ error: "A chave OPENAI_API_KEY não está configurada no Supabase." }, 500)
+      let sourceText = ""
+      let sourceKind: "audio" | "lyrics" = "lyrics"
+      if (body.action === "analyze_audio") {
+        const audioPath = typeof body.audio_path === "string" ? body.audio_path : ""
+        if (!audioPath || !audioPath.startsWith(`${jobId}/`)) return json({ error: "Arquivo de áudio inválido para esta análise." }, 400)
+        const { data: file, error: downloadError } = await db.storage.from("ai-song-audio").download(audioPath)
+        if (downloadError || !file) throw new Error("Não foi possível acessar o áudio enviado.")
+        if (file.size > 25 * 1024 * 1024) return json({ error: "O arquivo ultrapassa o limite de 25 MB." }, 413)
+        await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Transcrevendo o áudio...", audio_path: audioPath, updated_by: user.id }).eq("id", jobId)
+        const form = new FormData()
+        form.append("file", file, "audio-upload")
+        form.append("model", "gpt-4o-mini-transcribe")
+        form.append("language", "pt")
+        const transcription = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form })
+        const transcriptPayload = await transcription.json()
+        if (!transcription.ok) throw new Error(transcriptPayload?.error?.message || "Falha ao transcrever o áudio.")
+        sourceText = String(transcriptPayload.text || "")
+        sourceKind = "audio"
+        await db.storage.from("ai-song-audio").remove([audioPath])
+      } else {
+        sourceText = typeof body.transcript === "string" ? body.transcript.trim() : ""
+        if (sourceText.length < 30) return json({ error: "Cole uma letra ou transcrição com pelo menos 30 caracteres." }, 400)
+        if (sourceText.length > 45000) return json({ error: "O texto ultrapassa o limite de 45 mil caracteres." }, 413)
+        await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Analisando a letra/transcrição...", updated_by: user.id }).eq("id", jobId)
+      }
+      if (!sourceText.trim()) throw new Error("Não foi possível obter uma transcrição utilizável.")
+      const result = await makeMap(sourceText, apiKey, sourceKind)
+      const { error: updateError } = await db.from("ai_song_map_jobs").update({
+        source_title: result.title || job.source_title, source_artist: result.artist || job.source_artist,
+        map_sections: result.sections, analysis_source: sourceKind === "audio" ? "audio" : "lyrics",
+        status: "awaiting_review", stage: "review", progress_detail: "Análise concluída. Revise cada seção antes de publicar.",
+        error_message: null, prompt_notes: null, source_transcript: null, updated_by: user.id,
+        updated_at: new Date().toISOString(), completed_at: new Date().toISOString(),
+      }).eq("id", jobId)
+      if (updateError) throw updateError
+      await db.from("ai_song_map_events").insert({ job_id: jobId, actor_id: user.id, event_type: "analysis_retried" })
+      return json({ success: true, sections_count: result.sections.length })
+    }
 
     if (body.action === "save") {
       const sections = body.map_sections
@@ -90,7 +159,7 @@ Deno.serve(async req => {
       if (!Array.isArray(job.map_sections) || job.map_sections.length === 0) return json({ error: "Adicione ao menos uma seção antes de publicar." }, 400)
       const { data: song, error: songError } = await db.from("songs").insert({
         title: job.source_title || "Música sem título", artist: job.source_artist || "Artista não identificado",
-        youtube_url: job.source_url, created_by: user.id,
+        youtube_url: job.source_url.startsWith("http") ? job.source_url : null, created_by: user.id,
       }).select("id").single()
       if (songError) throw songError
       const sections = (job.map_sections as Section[]).map((section, index) => ({
