@@ -12,11 +12,11 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function videoId(value: string): string | null {
   try {
     const url = new URL(value)
-    const host = url.hostname.replace(/^www\\./, "")
+    const host = url.hostname.replace(/^www\./, "")
     let id = ""
     if (host === "youtu.be") id = url.pathname.split("/").filter(Boolean)[0] || ""
     else if (["youtube.com", "m.youtube.com", "music.youtube.com"].includes(host)) {
-      id = url.searchParams.get("v") || url.pathname.match(/^\\/(?:embed|shorts|live)\\/([^/?]+)/)?.[1] || ""
+      id = url.searchParams.get("v") || url.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1] || ""
     }
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
   } catch { return null }
