@@ -148,3 +148,5 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 
 .setlist-drag-handle{display:grid;place-items:center;flex:0 0 26px;width:26px;height:36px;padding:0;border:0;border-radius:7px;background:transparent;color:#858292;cursor:grab;touch-action:none}.setlist-drag-handle:hover{background:#302a40;color:#d5ccff}.setlist-drag-handle:active{cursor:grabbing}.setlist-song-row[draggable],.setlist-song-row{transition:border-color .15s,background .15s}.setlist-song-row:has(.setlist-drag-handle:active){border-color:#8e7bd0}
 @media(max-width:650px){.setlist-drag-handle{flex-basis:30px;width:30px;height:42px}}
+
+.setlist-card{padding:0;overflow:hidden}.setlist-card-open{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:17px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit}.setlist-card-open .setlist-card-copy{flex:1;min-width:0}.setlist-duplicate-button{flex:0 0 auto;margin-right:13px}.setlist-card-open:hover .setlist-arrow{transform:translateX(3px)}.setlist-arrow{transition:transform .15s}
