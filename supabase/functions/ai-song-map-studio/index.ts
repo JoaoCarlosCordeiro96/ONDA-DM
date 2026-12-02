@@ -21,7 +21,7 @@ function videoId(value: string): string | null {
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
   } catch { return null }
 }
-async function makeMap(text: string, apiKey: string, source: "audio" | "lyrics") {
+async function makeMap(text: string, apiKey: string, source: "audio" | "lyrics" | "video") {
   const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Fonte: ${source}.`
   const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
@@ -140,7 +140,7 @@ Deno.serve(async req => {
       const apiKey = Deno.env.get("OPENAI_API_KEY")
       if (!apiKey) return json({ error: "A chave OPENAI_API_KEY não está configurada no Supabase." }, 500)
       let sourceText = ""
-      let sourceKind: "audio" | "lyrics" = "lyrics"
+      let sourceKind: "audio" | "lyrics" | "video" = "lyrics"
       if (body.action === "analyze_audio") {
         const audioPath = typeof body.audio_path === "string" ? body.audio_path : ""
         if (!audioPath || !audioPath.startsWith(`${jobId}/`)) return json({ error: "Arquivo de áudio inválido para esta análise." }, 400)
@@ -168,7 +168,7 @@ Deno.serve(async req => {
       const result = await makeMap(sourceText, apiKey, sourceKind)
       const { error: updateError } = await db.from("ai_song_map_jobs").update({
         source_title: result.title || job.source_title, source_artist: result.artist || job.source_artist,
-        map_sections: result.sections, analysis_source: sourceKind === "audio" ? "audio" : "lyrics",
+        map_sections: result.sections, analysis_source: sourceKind,
         status: "awaiting_review", stage: "review", progress_detail: "Análise concluída. Revise cada seção antes de publicar.",
         error_message: null, prompt_notes: null, source_transcript: null, updated_by: user.id,
         updated_at: new Date().toISOString(), completed_at: new Date().toISOString(),
