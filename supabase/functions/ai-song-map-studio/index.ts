@@ -97,7 +97,7 @@ Deno.serve(async req => {
         if (file.size > 25 * 1024 * 1024) return json({ error: "O arquivo ultrapassa o limite de 25 MB." }, 413)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Transcrevendo o áudio...", audio_path: audioPath, updated_by: user.id }).eq("id", jobId)
         const form = new FormData()
-        form.append("file", file, "audio-upload")
+        form.append("file", file, audioPath.split("/").pop() || "audio-upload.mp3")
         form.append("model", "gpt-4o-mini-transcribe")
         form.append("language", "pt")
         const transcription = await fetch("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${apiKey}` }, body: form })
