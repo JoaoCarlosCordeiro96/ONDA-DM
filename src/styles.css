@@ -108,3 +108,37 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 
 .live-play-button{position:relative;z-index:2;flex:0 0 auto;min-height:46px;padding:0 16px;pointer-events:auto;touch-action:manipulation;cursor:pointer}.live-play-button:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:650px){.setlist-detail-toolbar{position:relative;z-index:3;display:flex;align-items:stretch;flex-direction:column;gap:10px}.setlist-detail-toolbar>button{width:100%;min-height:46px;justify-content:center}.setlist-detail-toolbar .live-play-button{margin:0}}
+
+
+/* Dedicated live mode: full-screen, portrait-first interface */
+.live-screen{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;width:100%;height:100%;height:100dvh;overflow-y:auto;overscroll-behavior:contain;background:#101114;color:#f4f4f5;padding-bottom:env(safe-area-inset-bottom)}
+.live-screen-header{position:sticky;top:0;z-index:20;flex:0 0 auto;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:rgba(16,17,20,.97);border-bottom:1px solid #34333e;backdrop-filter:blur(14px)}
+.live-screen-brand{display:flex;align-items:center;gap:8px;min-width:0;color:#d7d0f5;font-size:10px;font-weight:800;letter-spacing:.15em}
+.live-indicator{width:8px;height:8px;border-radius:50%;background:#7bd69b;box-shadow:0 0 10px #7bd69b88}
+.live-setlist-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:4px;color:#8e8c99;font-weight:500;letter-spacing:0}
+.live-exit-button{position:absolute;top:calc(7px + env(safe-area-inset-top));right:12px;display:flex;align-items:center;gap:5px;min-height:34px;padding:0 9px;border:1px solid #454252;border-radius:8px;background:#202128;color:#d8d3e8;font:600 10px 'DM Sans',sans-serif}
+.live-screen-brand{padding-right:118px}
+.live-song-nav{display:flex;gap:7px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin-top:11px;padding:0 0 2px}
+.live-song-nav::-webkit-scrollbar{display:none}
+.live-song-nav-item{display:flex;align-items:center;gap:6px;flex:0 0 auto;max-width:190px;min-height:38px;padding:0 10px;border:1px solid #393744;border-radius:9px;background:#1b1c22;color:#e9e6f2;text-decoration:none;font-size:11px;font-weight:600;white-space:nowrap}
+.live-song-nav-item span{color:#a996f4;font-size:9px;font-weight:800}
+.live-song-nav-item:focus,.live-song-nav-item:active{border-color:#a996f4;background:#302a40}
+.live-screen-content{width:100%;max-width:900px;margin:0 auto;padding:12px 13px 40px}
+.live-screen-song{scroll-margin-top:112px;margin:0 0 13px;padding:15px 13px;border:1px solid #393744;border-radius:12px;background:linear-gradient(145deg,#22212a,#191a20)}
+.live-screen-song-heading{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid #3b3944}
+.live-screen-song-number{display:grid;place-items:center;flex:0 0 31px;height:31px;border-radius:9px;background:#342d49;color:#d5caff;font-size:11px;font-weight:800}
+.live-screen-song-title{flex:1;min-width:0}
+.live-screen-song-title h1{margin:0;color:#f6f3fc;font:700 17px/1.2 Manrope,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
+.live-screen-song-title p{margin:4px 0 0;color:#a6a3b0;font-size:10px;line-height:1.4}
+.live-screen-meta{display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:0 0 auto}
+.live-screen-meta span{padding:5px 7px;border:1px solid #4a455c;border-radius:7px;color:#d7cefa;font-size:10px;font-weight:700;white-space:nowrap}
+.live-screen-map{display:grid;grid-template-columns:1fr;gap:7px;margin-top:10px}
+.live-screen-section{padding:10px 11px;border:1px solid #393744;border-radius:8px;background:#17181e}
+.live-screen-section h2{margin:0 0 6px;color:#cfc2ff;font:700 12px Manrope,sans-serif}
+.live-screen-section h2 small{color:#8f89a2;font:600 10px 'DM Sans',sans-serif}
+.live-screen-section p{margin:0;color:#eeeaf7;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.live-screen-section p.live-screen-no-notes{color:#777482;font-size:10px;font-style:italic}
+.live-screen-no-map,.live-loading{padding:12px 0;color:#aaa6b8;font-size:11px}
+.live-notice{margin:10px 13px 0;padding:9px 11px;border:1px solid #55477f;border-radius:8px;background:#292238;color:#d5ccff;font-size:11px;line-height:1.5}
+@media(min-width:700px){.live-screen-header{padding-left:24px;padding-right:24px}.live-screen-content{padding:18px 24px 50px}.live-screen-song{padding:20px}.live-screen-map{grid-template-columns:repeat(2,minmax(0,1fr))}.live-song-nav-item{max-width:230px}}
+@media(max-width:380px){.live-screen-header{padding-left:9px;padding-right:9px}.live-song-nav-item{font-size:10px;padding:0 8px}.live-screen-content{padding-left:8px;padding-right:8px}.live-screen-song{padding:12px 10px}.live-screen-song-title h1{font-size:15px}.live-screen-meta span{font-size:9px;padding:4px 5px}}
