@@ -90,10 +90,12 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
         await action({ action: 'analyze_audio', job_id: jobId, audio_path: storagePath })
       } else if (inputMode === 'lyrics') {
         await action({ action: 'analyze_text', job_id: jobId, transcript })
+      } else if (inputMode === 'youtube') {
+        await action({ action: 'analyze_youtube', job_id: jobId })
       }
       setYoutubeUrl(''); setNotes(''); setTranscript(''); setAudioFile(null); setShowNew(false); setTab('awaiting_review')
       await loadJobs(true); setSelectedId(jobId)
-      setNotice(inputMode === 'youtube' ? 'Solicitação registrada. O link do YouTube foi guardado; para gerar o mapa, será necessário fornecer áudio ou transcrição autorizada.' : 'Análise concluída. Revise as seções e os níveis de confiança antes de publicar.')
+      setNotice('Análise concluída. Revise as seções e os níveis de confiança antes de publicar.')
     } catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível criar a análise.') }
     finally { setSaving(false) }
   }
