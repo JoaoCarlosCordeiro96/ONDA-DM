@@ -141,7 +141,14 @@ Deno.serve(async req => {
       if (!apiKey) return json({ error: "A chave OPENAI_API_KEY não está configurada no Supabase." }, 500)
       let sourceText = ""
       let sourceKind: "audio" | "lyrics" | "video" = "lyrics"
-      if (body.action === "analyze_audio") {
+      if (body.action === "analyze_youtube") {
+        const supadataKey = Deno.env.get("SUPADATA_API_KEY")
+        if (!supadataKey) return json({ error: "A chave SUPADATA_API_KEY não está configurada nos Secrets do Supabase." }, 500)
+        if (!job.source_url || !videoId(job.source_url)) return json({ error: "O link do YouTube desta análise é inválido." }, 400)
+        await db.from("ai_song_map_jobs").update({ status: "processing", stage: "acquiring_source", progress_detail: "Obtendo transcrição do YouTube...", updated_by: user.id }).eq("id", jobId)
+        sourceText = await getSupadataTranscript(job.source_url, supadataKey)
+        sourceKind = "video"
+      } else if (body.action === "analyze_audio") {
         const audioPath = typeof body.audio_path === "string" ? body.audio_path : ""
         if (!audioPath || !audioPath.startsWith(`${jobId}/`)) return json({ error: "Arquivo de áudio inválido para esta análise." }, 400)
         const { data: file, error: downloadError } = await db.storage.from("ai-song-audio").download(audioPath)
