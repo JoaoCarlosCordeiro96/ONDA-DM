@@ -142,3 +142,6 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 .live-notice{margin:10px 13px 0;padding:9px 11px;border:1px solid #55477f;border-radius:8px;background:#292238;color:#d5ccff;font-size:11px;line-height:1.5}
 @media(min-width:700px){.live-screen-header{padding-left:24px;padding-right:24px}.live-screen-content{padding:18px 24px 50px}.live-screen-song{padding:20px}.live-screen-map{grid-template-columns:repeat(2,minmax(0,1fr))}.live-song-nav-item{max-width:230px}}
 @media(max-width:380px){.live-screen-header{padding-left:9px;padding-right:9px}.live-song-nav-item{font-size:10px;padding:0 8px}.live-screen-content{padding-left:8px;padding-right:8px}.live-screen-song{padding:12px 10px}.live-screen-song-title h1{font-size:15px}.live-screen-meta span{font-size:9px;padding:4px 5px}}
+
+.setlist-reorder-controls{display:flex;flex-direction:column;gap:4px;flex:0 0 auto}.setlist-reorder-controls .icon-button{width:29px;height:27px}.setlist-reorder-controls .icon-button:disabled{opacity:.25;cursor:not-allowed}
+@media(max-width:650px){.setlist-song-row{gap:8px}.setlist-reorder-controls .icon-button{width:32px;height:30px}}
