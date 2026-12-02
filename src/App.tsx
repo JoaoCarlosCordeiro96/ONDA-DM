@@ -18,27 +18,47 @@ function Metronome({ initialBpm, onBack }: { initialBpm:number; onBack:()=>void 
   const [beats,setBeats]=useState(4)
   const [volume,setVolume]=useState(65)
   const [playing,setPlaying]=useState(false)
+  const [sound,setSound]=useState<'beep'|'clap'|'wood'>('beep')
+  const [accent,setAccent]=useState(true)
+  const [activeBeat,setActiveBeat]=useState(-1)
   const audioRef=useRef<AudioContext|null>(null)
   useEffect(()=>{
-    if(!playing)return
+    if(!playing){setActiveBeat(-1);return}
     let beat=0
     const tick=()=>{
       const context=audioRef.current
       if(!context)return
-      const oscillator=context.createOscillator()
-      const gain=context.createGain()
-      oscillator.type='sine'
-      oscillator.frequency.value=beat===0?1250:850
-      gain.gain.setValueAtTime((volume/100)*(beat===0?0.22:0.14),context.currentTime)
-      gain.gain.exponentialRampToValueAtTime(0.001,context.currentTime+0.055)
-      oscillator.connect(gain);gain.connect(context.destination)
-      oscillator.start();oscillator.stop(context.currentTime+0.06)
+      const isHead=beat===0&&accent
+      const level=(volume/100)*(isHead?0.24:0.15)
+      if(sound==='clap'){
+        const buffer=context.createBuffer(1,Math.floor(context.sampleRate*0.12),context.sampleRate)
+        const data=buffer.getChannelData(0)
+        for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*(1-i/data.length)
+        const source=context.createBufferSource()
+        const filter=context.createBiquadFilter()
+        const gain=context.createGain()
+        source.buffer=buffer;filter.type='highpass';filter.frequency.value=900
+        gain.gain.setValueAtTime(level*1.8,context.currentTime)
+        gain.gain.exponentialRampToValueAtTime(0.001,context.currentTime+0.12)
+        source.connect(filter);filter.connect(gain);gain.connect(context.destination)
+        source.start()
+      }else{
+        const oscillator=context.createOscillator()
+        const gain=context.createGain()
+        oscillator.type=sound==='wood'?'triangle':'sine'
+        oscillator.frequency.value=sound==='wood'?(isHead?1050:760):(isHead?1450:950)
+        gain.gain.setValueAtTime(level,context.currentTime)
+        gain.gain.exponentialRampToValueAtTime(0.001,context.currentTime+0.065)
+        oscillator.connect(gain);gain.connect(context.destination)
+        oscillator.start();oscillator.stop(context.currentTime+0.07)
+      }
+      setActiveBeat(beat)
       beat=(beat+1)%beats
     }
     tick()
     const timer=window.setInterval(tick,60000/bpm)
     return ()=>window.clearInterval(timer)
-  },[playing,bpm,beats,volume])
+  },[playing,bpm,beats,volume,sound,accent])
   async function toggle(){
     if(playing){setPlaying(false);return}
     try{
@@ -54,9 +74,19 @@ function Metronome({ initialBpm, onBack }: { initialBpm:number; onBack:()=>void 
       <p className="eyebrow">BATIDAS POR MINUTO</p>
       <div className="metronome-bpm"><button className="icon-button" onClick={()=>setBpm(v=>Math.max(30,v-1))} aria-label="Diminuir BPM"><Minus/></button><strong>{bpm}</strong><button className="icon-button" onClick={()=>setBpm(v=>Math.min(300,v+1))} aria-label="Aumentar BPM"><Plus/></button></div>
       <input className="metronome-range" type="range" min="30" max="300" value={bpm} onChange={e=>setBpm(Number(e.target.value))}/>
-      <div className="metronome-options"><label>Compasso<select value={beats} onChange={e=>setBeats(Number(e.target.value))}><option value="2">2/4</option><option value="3">3/4</option><option value="4">4/4</option><option value="6">6/8</option></select></label><label>Volume <strong>{volume}%</strong><input type="range" min="0" max="100" value={volume} onChange={e=>setVolume(Number(e.target.value))}/></label></div>
+      <div className="metronome-beats" aria-label="Visualização do compasso">{Array.from({length:beats},(_,i)=><span key={i} className={activeBeat===i?'metronome-beat active':'metronome-beat'}>{i+1}</span>)}</div>
+      <div className="metronome-options">
+        <label>Compasso<select value={beats} onChange={e=>setBeats(Number(e.target.value))}><option value="2">2/4</option><option value="3">3/4</option><option value="4">4/4</option><option value="6">6/8</option></select></label>
+        <label>Volume <strong>{volume}%</strong><input type="range" min="0" max="100" value={volume} onChange={e=>setVolume(Number(e.target.value))}/></label>
+      </div>
+      <div className="metronome-sounds"><p className="eyebrow">SONORIDADE</p><div className="metronome-sound-options">
+        <button type="button" className={sound==='beep'?'selected':''} onClick={()=>setSound('beep')}><span className="sound-sample sound-beep"/>Agudo</button>
+        <button type="button" className={sound==='clap'?'selected':''} onClick={()=>setSound('clap')}><span className="sound-sample sound-clap"/>Clap</button>
+        <button type="button" className={sound==='wood'?'selected':''} onClick={()=>setSound('wood')}><span className="sound-sample sound-wood"/>Madeira</button>
+      </div></div>
+      <label className="metronome-accent"><input type="checkbox" checked={accent} onChange={e=>setAccent(e.target.checked)}/><span><strong>Acentuar primeiro tempo</strong><small>Desative para deixar todos os cliques iguais.</small></span></label>
       <button className={playing?'metronome-stop':'metronome-start'} onClick={()=>void toggle()}>{playing?'Parar':'Iniciar metrônomo'}</button>
-      <p className="metronome-hint">O primeiro tempo tem um som mais agudo para marcar o início do compasso.</p>
+      <p className="metronome-hint">As luzes acompanham cada tempo do compasso.</p>
     </div>
   </section>
 }
