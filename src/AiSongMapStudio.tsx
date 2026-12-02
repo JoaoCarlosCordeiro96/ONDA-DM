@@ -37,7 +37,19 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
 
   async function action(payload: Record<string, unknown>) {
     const { data, error } = await supabase.functions.invoke('ai-song-map-studio', { body: payload })
-    if (error) throw error
+    if (error) {
+      const context = (error as { context?: unknown }).context
+      if (context instanceof Response) {
+        try {
+          const detail = await context.clone().json()
+          if (typeof detail?.error === 'string' && detail.error.trim()) throw new Error(detail.error)
+          if (typeof detail?.message === 'string' && detail.message.trim()) throw new Error(detail.message)
+        } catch (detailError) {
+          if (detailError instanceof Error && detailError.message !== 'Unexpected end of JSON input') throw detailError
+        }
+      }
+      throw error
+    }
     if (data?.error) throw new Error(data.error)
     return data
   }
