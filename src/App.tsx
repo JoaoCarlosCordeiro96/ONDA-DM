@@ -17,10 +17,10 @@ function youtubeThumbnail(url:string|null){
   if(!url)return null
   try{
     const parsed=new URL(url)
-    const host=parsed.hostname.replace(/^www\\./,'')
+    const host=parsed.hostname.replace(/^www\./,'')
     let id=''
     if(host==='youtu.be')id=parsed.pathname.split('/').filter(Boolean)[0]||''
-    else if(host==='youtube.com'||host==='m.youtube.com'||host==='music.youtube.com')id=parsed.searchParams.get('v')||parsed.pathname.match(/^\\/(?:embed|shorts|live)\\/([^/?]+)/)?.[1]||''
+    else if(host==='youtube.com'||host==='m.youtube.com'||host==='music.youtube.com')id=parsed.searchParams.get('v')||parsed.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)?.[1]||''
     return /^[A-Za-z0-9_-]{11}$/.test(id)?'https://i.ytimg.com/vi/'+id+'/mqdefault.jpg':null
   }catch{return null}
 }
