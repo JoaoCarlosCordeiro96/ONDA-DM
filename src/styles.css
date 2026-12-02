@@ -170,3 +170,22 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 .metronome-hint{margin:14px 0 0;color:#898695;font-size:10px;line-height:1.6}
 .setlist-metronome-button{margin-top:10px}
 @media(max-width:650px){.metronome-panel{margin:18px auto;padding:22px 16px}.metronome-options{gap:12px}.metronome-bpm{gap:12px}.metronome-bpm strong{min-width:120px}}
+
+
+/* Metronome sound palette, beat lights and accent control */
+.metronome-beats{display:flex;justify-content:center;gap:10px;margin:28px 0 22px}
+.metronome-beat{display:grid;place-items:center;width:42px;height:42px;border:2px solid #514b63;border-radius:50%;background:#1a1a22;color:#777384;font:700 12px 'DM Sans',sans-serif;transition:background .08s,border-color .08s,box-shadow .08s,color .08s,transform .08s}
+.metronome-beat.active{transform:scale(1.12);border-color:#c4b4ff;background:#a996f4;color:#17131f;box-shadow:0 0 20px #a996f477}
+.metronome-sounds{margin:22px 0 15px;text-align:left}
+.metronome-sounds>.eyebrow{margin:0 0 10px;color:#9691a7;font-size:10px;letter-spacing:.15em}
+.metronome-sound-options{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.metronome-sound-options button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:45px;border:1px solid #454252;border-radius:9px;background:#191a20;color:#aaa6b8;font:600 11px 'DM Sans',sans-serif;cursor:pointer}
+.metronome-sound-options button.selected{border-color:#9c89e3;background:#302a40;color:#e3dcff}
+.sound-sample{width:9px;height:9px;border-radius:50%;background:#a996f4}
+.sound-clap{background:#f0a77f}.sound-wood{background:#8ec5a5}
+.metronome-accent{display:flex;align-items:center;gap:10px;margin:18px 0 20px;padding:12px;border:1px solid #393744;border-radius:9px;background:#1b1c22;text-align:left;cursor:pointer}
+.metronome-accent input{width:17px;height:17px;accent-color:#a996f4}
+.metronome-accent span{display:flex;flex-direction:column;gap:4px}
+.metronome-accent strong{color:#ddd8eb;font-size:11px}
+.metronome-accent small{color:#898695;font-size:9px}
+@media(max-width:380px){.metronome-beats{gap:6px}.metronome-beat{width:35px;height:35px}.metronome-sound-options{gap:5px}.metronome-sound-options button{font-size:10px;gap:5px}}
