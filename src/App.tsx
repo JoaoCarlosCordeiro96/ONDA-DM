@@ -138,7 +138,6 @@ export default function App() {
   const [modalOpen,setModalOpen]=useState(false)
   const [form,setForm]=useState(EMPTY_FORM)
   const [sectionType,setSectionType]=useState(SECTION_TYPES[0])
-  const [sectionNotes,setSectionNotes]=useState('')
   const [sectionNumber,setSectionNumber]=useState('')
 
   useEffect(()=>{let active=true
@@ -194,7 +193,7 @@ export default function App() {
   async function addSection(e:FormEvent<HTMLFormElement>){e.preventDefault();if(!selected)return
     const n=sectionNumber?Number(sectionNumber):Math.max(0,...sections.filter(s=>s.section_type===sectionType).map(s=>s.section_number))+1
     const {error}=await supabase.from('song_sections').insert({song_id:selected,section_type:sectionType,section_number:n,position:sections.length,notes:null})
-    if(error)setNotice('Não foi possível adicionar a seção: '+error.message);else{setSectionNotes('');setSectionNumber('');await loadSections(selected)}}
+    if(error)setNotice('Não foi possível adicionar a seção: '+error.message);else{setSectionNumber('');await loadSections(selected)}}
   async function updateSetlistSection(id:string,notes:string){const {error}=await supabase.from('setlist_song_sections').update({notes:notes.trim()||null}).eq('id',id);if(error)setNotice('Erro ao salvar comentário do setlist: '+error.message);else setLiveSections(prev=>prev.map(section=>section.id===id?{...section,notes:notes.trim()||null}:section))}
   async function removeSection(id:string){const {error}=await supabase.from('song_sections').delete().eq('id',id);if(error)setNotice('Erro ao remover seção: '+error.message);else setSections(prev=>prev.filter(s=>s.id!==id))}
   const filtered=useMemo(()=>songs.filter(s=>(s.title+' '+s.artist).toLowerCase().includes(search.toLowerCase())&&(!keyFilter||s.original_key===keyFilter)&&(!bpmFilter||(s.original_bpm??0)>=Number(bpmFilter))),[songs,search,keyFilter,bpmFilter])
