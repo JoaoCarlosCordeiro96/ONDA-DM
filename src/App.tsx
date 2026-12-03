@@ -181,7 +181,7 @@ export default function App() {
   async function googleLogin(){setBusy(true);setNotice('');const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:window.location.origin}});if(error){setNotice(error.message);setBusy(false)}}
   async function logout(){await supabase.auth.signOut();setProfile(null);setSelected(null);setNotice('')}
   function startNew(){setEditing(null);setForm(EMPTY_FORM);setModalOpen(true);setNotice('')}
-  function startEdit(song:Song){setModalOpen(true);setEditing(song);setForm({title:song.title,artist:song.artist,reference_version:song.reference_version||'',youtube_url:song.youtube_url||'',original_key:song.original_key||'',original_bpm:song.original_bpm?.toString()||''});setNotice('')}
+  function startEdit(song:Song){setSongDetailOpen(false);setModalOpen(true);setEditing(song);setForm({title:song.title,artist:song.artist,reference_version:song.reference_version||'',youtube_url:song.youtube_url||'',original_key:song.original_key||'',original_bpm:song.original_bpm?.toString()||''});setNotice('')}
   async function saveSong(e:FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setNotice('')
     const payload={title:form.title.trim(),artist:form.artist.trim(),reference_version:form.reference_version.trim()||null,youtube_url:form.youtube_url.trim()||null,original_key:form.original_key.trim()||null,original_bpm:form.original_bpm?Number(form.original_bpm):null,updated_at:new Date().toISOString()}
     const result=editing?await supabase.from('songs').update(payload).eq('id',editing.id):await supabase.from('songs').insert({...payload,created_by:session?.user.id})
