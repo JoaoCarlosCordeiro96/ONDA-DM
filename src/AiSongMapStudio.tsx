@@ -124,17 +124,27 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
   }
   async function publishReview() {
     if (!selected || !window.confirm('Aprovar e publicar este mapa na biblioteca compartilhada?')) return
-    setSaving(true); setNotice('')
+    const publishingId = selected.id
+    setSaving(true); setNotice('Publicando mapa na biblioteca compartilhada...')
     try {
-      const result = await action({ action: 'publish', job_id: selected.id, source_title: title, source_artist: artist, map_sections: sections })
-      if (!result?.success || !result?.song_id) throw new Error('A publicação não foi confirmada pelo servidor.')
-      const publishedId = selected.id
+      const result = await action({ action: 'publish', job_id: publishingId, source_title: title, source_artist: artist, map_sections: sections })
+      if (!result?.success) throw new Error('O servidor não confirmou a publicação. Atualize a fila e confira o status da análise.')
+      if (result?.already_published && !result?.song_id) {
+        await loadJobs(true)
+        setNotice('Esta análise já consta como publicada. Atualizei a fila; confira a aba Publicadas e a biblioteca.')
+        return
+      }
+      if (!result?.song_id) throw new Error('O servidor respondeu sem informar o cadastro da música. A publicação precisa ser conferida.')
+      const { data: librarySong, error: libraryError } = await supabase.from('songs').select('id').eq('id', result.song_id).maybeSingle()
+      if (libraryError) throw new Error('A música foi criada, mas não consegui confirmar sua presença na biblioteca: ' + libraryError.message)
+      if (!librarySong) throw new Error('O servidor concluiu a etapa de publicação, mas a música não foi encontrada na biblioteca.')
       setTab('published')
       await loadJobs(true)
-      setSelectedId(publishedId)
-      setNotice('Mapa publicado na biblioteca compartilhada.')
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível publicar.') }
-    finally { setSaving(false) }
+      setSelectedId(publishingId)
+      setNotice('Mapa publicado e confirmado na biblioteca compartilhada.')
+    } catch (error) {
+      setNotice(error instanceof Error ? 'Falha ao publicar: ' + error.message : 'Falha ao publicar. Tente atualizar a fila.')
+    } finally { setSaving(false) }
   }
 
   return <section className="ai-studio">
