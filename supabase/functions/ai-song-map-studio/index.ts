@@ -248,7 +248,7 @@ Deno.serve(async req => {
       return json({ success: true, status: "rejected" })
     }
     if (body.action === "publish") {
-      if (job.status === "published") return json({ success: true, already_published: true, song_id: job.published_song_id || null })
+      if (job.status === "published") return json({ success: true, already_published: true })
       const rawSections = Array.isArray(body.map_sections) ? body.map_sections : job.map_sections
       if (!Array.isArray(rawSections) || rawSections.length === 0 || rawSections.length > 100) return json({ error: "Adicione ao menos uma seção antes de publicar." }, 400)
       const cleanSections = (rawSections as Section[]).map(section => ({
