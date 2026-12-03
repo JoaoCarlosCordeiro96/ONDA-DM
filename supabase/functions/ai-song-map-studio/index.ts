@@ -24,7 +24,7 @@ function videoId(value: string): string | null {
 async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = false): Promise<string> {
   const input = contents.map((part: any) => {
     if (part.text) return { type: "text", text: part.text }
-    if (part.fileData?.fileUri) return { type: "file", uri: part.fileData.fileUri, mime_type: part.fileData.mimeType }
+    if (part.fileData?.fileUri) return { type: "audio", uri: part.fileData.fileUri, mime_type: part.fileData.mimeType }
     return part
   })
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -51,11 +51,11 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
   return text
 }
 
-async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics", audioFile?: { mimeType: string; fileUri: string }, notes = "", learningExamples: unknown[] = []) {
-  const prompt = `Você é um assistente especializado em análise estrutural de músicas para músicos. Use SOMENTE evidências do material fornecido. Quando houver áudio, OUÇA E ANALISE O ÁUDIO ORIGINAL diretamente: identifique mudanças de arranjo, introduções, interlúdios, solos, pausas, finais e repetições instrumentais, mesmo quando não houver voz. Não trate a transcrição como substituta do áudio. Use a letra apenas para reconhecer as partes vocais e confirmar repetições. Quando não houver áudio e a fonte for apenas letra/transcrição, não deduza seções instrumentais. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Não crie partes sem evidência; sinalize baixa confiança quando houver dúvida. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.${notes ? "\\nOrientações do administrador para esta análise: " + notes : ""}${learningExamples.length ? "\\nExemplos de correções anteriores aprovadas por administradores (use como referência de critérios, nunca copie estruturas sem evidência no material atual): " + JSON.stringify(learningExamples) : ""}`;
+async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics", mediaContent?: { type: "audio" | "video"; uri: string; mime_type: string }, notes = "", learningExamples: unknown[] = []) {
+  const prompt = `Você é um assistente especializado em análise estrutural de músicas para músicos. Use SOMENTE evidências do material fornecido. Quando houver áudio ou vídeo, OUÇA E ANALISE A TRILHA SONORA ORIGINAL diretamente: identifique mudanças de arranjo, introduções, interlúdios, solos, pausas, finais e repetições instrumentais, mesmo quando não houver voz. Não trate a transcrição como substituta do áudio. Use a letra apenas para reconhecer as partes vocais e confirmar repetições. Quando não houver áudio e a fonte for apenas letra/transcrição, não deduza seções instrumentais. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Não crie partes sem evidência; sinalize baixa confiança quando houver dúvida. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.${notes ? "\\nOrientações do administrador para esta análise: " + notes : ""}${learningExamples.length ? "\\nExemplos de correções anteriores aprovadas por administradores (use como referência de critérios, nunca copie estruturas sem evidência no material atual): " + JSON.stringify(learningExamples) : ""}`;
   const contents: any[] = [{ text: prompt }];
   if (sourceText.trim()) contents.push({ text: "LETRA / TRANSCRIÇÃO DE APOIO:\\n" + sourceText.slice(0, 45000) });
-  if (audioFile) contents.push({ fileData: audioFile });
+  if (mediaContent) contents.push(mediaContent);
   const raw = await geminiGenerate(contents, apiKey, true);
   let parsed: Record<string, unknown>;
   try { parsed = JSON.parse(raw) } catch { throw new Error("O Gemini retornou uma estrutura inválida. Tente novamente.") }
@@ -202,12 +202,14 @@ Deno.serve(async req => {
       let sourceText = ""
       let sourceKind: "audio" | "lyrics" | "video" | "video_lyrics" = "lyrics"
       let audioFileData: { mimeType: string; fileUri: string; googleFileName: string } | null = null
+      let videoContent: { type: "video"; uri: string; mime_type: string } | null = null
       if (body.action === "analyze_youtube") {
         const suppliedLyrics = typeof body.transcript === "string" ? body.transcript.trim() : ""
         if (suppliedLyrics.length > 45000) return json({ error: "A letra ultrapassa o limite de 45 mil caracteres." }, 413)
         const supadataKey = Deno.env.get("SUPADATA_API_KEY")
         if (!job.source_url || !videoId(job.source_url)) return json({ error: "O link do YouTube desta análise é inválido." }, 400)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "acquiring_source", progress_detail: "Obtendo transcrição do YouTube...", updated_by: user.id }).eq("id", jobId)
+        videoContent = { type: "video", uri: job.source_url, mime_type: "video/mp4" }
         let videoTranscript = ""
         if (supadataKey) {
           try { videoTranscript = await getSupadataTranscript(job.source_url, supadataKey) }
@@ -243,14 +245,14 @@ Deno.serve(async req => {
         if (sourceText.length > 45000) return json({ error: "O texto ultrapassa o limite de 45 mil caracteres." }, 413)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Analisando a letra/transcrição...", updated_by: user.id }).eq("id", jobId)
       }
-      if (!sourceText.trim() && !audioFileData) throw new Error("Não foi possível obter material utilizável para a análise.")
+      if (!sourceText.trim() && !audioFileData && !videoContent) throw new Error("Não foi possível obter material utilizável para a análise.")
       const { data: approvedLearning } = await db.from("ai_song_map_jobs")
         .select("source_title,source_artist,analysis_source,original_map_sections,map_sections")
         .eq("learning_status", "approved").not("original_map_sections", "is", null)
         .order("updated_at", { ascending: false }).limit(5)
       let result
       try {
-        result = await makeMap(sourceText, apiKey, sourceKind, audioFileData || undefined, typeof job.prompt_notes === "string" ? job.prompt_notes : "", approvedLearning || [])
+        result = await makeMap(sourceText, apiKey, sourceKind, audioFileData ? { type: "audio", uri: audioFileData.fileUri, mime_type: audioFileData.mimeType } : videoContent || undefined, typeof job.prompt_notes === "string" ? job.prompt_notes : "", approvedLearning || [])
       } finally {
         if (audioFileData?.googleFileName) await fetch("https://generativelanguage.googleapis.com/v1beta/" + audioFileData.googleFileName + "?key=" + encodeURIComponent(apiKey), { method: "DELETE" }).catch(() => undefined)
         if (body.action === "analyze_audio" && typeof body.audio_path === "string") await db.storage.from("ai-song-audio").remove([body.audio_path])
