@@ -2,8 +2,7 @@
 :root{font-family:'DM Sans',sans-serif;color:#f4f4f5;background:#101114;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
 *{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#292b34 0%,#17181d 42%,#101114 78%)}
 .app-shell{width:min(100% - 40px,920px);margin:0 auto;padding:26px 0 34px;min-height:100vh}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:inline-flex;align-items:center;gap:10px;color:#f7f7f8;text-decoration:none;font-family:Manrope,sans-serif;font-size:15px;font-weight:700;letter-spacing:.12em}.brand strong{color:#b4a0ff}
-.brand-mark{display:grid;place-items:center;width:34px;height:34px;border:1px solid #55477f;border-radius:11px;color:#c2b4ff;background:#282238}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{display:inline-flex;align-items:center;flex:0 0 auto;text-decoration:none;line-height:0}.brand-logo{display:block;width:clamp(150px,22vw,210px);height:auto;max-height:44px;object-fit:contain}
 .connection{display:inline-flex;align-items:center;gap:7px;color:#a6a6b1;font-size:12px}.connection svg{color:#a996f4}
 .welcome{padding:clamp(66px,12vw,112px) 0 42px;max-width:680px}.eyebrow{margin:0 0 17px;color:#a996f4;font-size:11px;font-weight:700;letter-spacing:.2em}
 h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-height:1.04;letter-spacing:-.055em;font-weight:700}h1 span{color:#a996f4}
