@@ -22,9 +22,20 @@ function videoId(value: string): string | null {
   } catch { return null }
 }
 async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = false): Promise<string> {
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contents: [{ role: "user", parts: contents }], generationConfig: { temperature: 0.1, ...(jsonMode ? { responseMimeType: "application/json" } : {}) } }),
+  const input = contents.map((part: any) => {
+    if (part.text) return { type: "text", text: part.text }
+    if (part.fileData?.fileUri) return { type: "file", uri: part.fileData.fileUri, mime_type: part.fileData.mimeType }
+    return part
+  })
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      model: "gemini-3.5-flash-lite",
+      input,
+      store: false,
+      ...(jsonMode ? { response_format: { type: "text", mime_type: "application/json" } } : {}),
+    }),
   })
   const payload = await response.json()
   if (!response.ok) {
@@ -32,7 +43,7 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
     if (response.status === 401 || response.status === 403) throw new Error("A chave GEMINI_API_KEY foi recusada. Confira a chave e o projeto no Google AI Studio.")
     throw new Error(payload?.error?.message || "Falha ao consultar o Gemini.")
   }
-  const text = payload?.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text || "").join("").trim()
+  const text = typeof payload?.output_text === "string" ? payload.output_text.trim() : Array.isArray(payload?.outputs) ? payload.outputs.flatMap((item: any) => item?.content || []).filter((part: any) => part?.type === "text").map((part: any) => part.text || "").join("").trim() : ""
   if (!text) throw new Error("O Gemini não retornou conteúdo utilizável.")
   return text
 }
