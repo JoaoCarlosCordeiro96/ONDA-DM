@@ -110,17 +110,30 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
     finally { setSaving(false) }
   }
   async function rejectReview() {
-    if (!selected) return
+    if (!selected || !window.confirm('Rejeitar e retirar esta análise das filas?')) return
+    const rejectedId = selected.id
     setSaving(true); setNotice('')
-    try { await action({ action: 'reject', job_id: selected.id }); await loadJobs(true); setTab('manual_edit'); setSelectedId(selected.id); setNotice('Análise devolvida para edição manual.') }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível devolver a análise.') }
+    try {
+      await action({ action: 'reject', job_id: rejectedId })
+      setSelectedId(null)
+      await loadJobs(true)
+      setTab('awaiting_review')
+      setNotice('Análise rejeitada e retirada das filas.')
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível rejeitar a análise.') }
     finally { setSaving(false) }
   }
   async function publishReview() {
     if (!selected || !window.confirm('Aprovar e publicar este mapa na biblioteca compartilhada?')) return
     setSaving(true); setNotice('')
-    try { await action({ action: 'publish', job_id: selected.id }); setTab('published'); await loadJobs(true); setSelectedId(selected.id); setNotice('Mapa publicado na biblioteca compartilhada.') }
-    catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível publicar.') }
+    try {
+      const result = await action({ action: 'publish', job_id: selected.id, source_title: title, source_artist: artist, map_sections: sections })
+      if (!result?.success || !result?.song_id) throw new Error('A publicação não foi confirmada pelo servidor.')
+      const publishedId = selected.id
+      setTab('published')
+      await loadJobs(true)
+      setSelectedId(publishedId)
+      setNotice('Mapa publicado na biblioteca compartilhada.')
+    } catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível publicar.') }
     finally { setSaving(false) }
   }
 
