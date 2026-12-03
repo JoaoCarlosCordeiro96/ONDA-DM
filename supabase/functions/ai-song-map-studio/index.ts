@@ -9,6 +9,15 @@ type Section = { section_type: string; section_number: number; repeat_count?: nu
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 })
+function sameMap(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false
+  const normalize = (items: Section[]) => items.map(item => ({
+    section_type: String(item.section_type || "").trim(),
+    section_number: Number(item.section_number) || 1,
+    repeat_count: Math.max(1, Number(item.repeat_count) || 1),
+  }))
+  return JSON.stringify(normalize(a as Section[])) === JSON.stringify(normalize(b as Section[]))
+}
 function videoId(value: string): string | null {
   try {
     const url = new URL(value)
@@ -262,7 +271,7 @@ Deno.serve(async req => {
         source_title: typeof body.source_title === "string" ? body.source_title.trim().slice(0, 200) : job.source_title,
         source_artist: typeof body.source_artist === "string" ? body.source_artist.trim().slice(0, 200) : job.source_artist,
         original_map_sections: job.original_map_sections || job.map_sections,
-        learning_status: JSON.stringify(job.map_sections || []) === JSON.stringify(clean) ? (job.learning_status || "none") : "pending",
+        learning_status: sameMap(job.map_sections || [], clean) ? (job.learning_status || "none") : "pending",
         map_sections: clean, status: "manual_edit", stage: "review", updated_by: user.id, updated_at: new Date().toISOString(),
       }
       const { error } = await db.from("ai_song_map_jobs").update(patch).eq("id", jobId)
@@ -271,7 +280,7 @@ Deno.serve(async req => {
       return json({ success: true })
     }
     if (body.action === "approve_learning") {
-      if (!Array.isArray(job.original_map_sections) || job.original_map_sections.length === 0) return json({ error: "Esta análise não possui um mapa original para comparar." }, 400)
+      if (!Array.isArray(job.original_map_sections)) return json({ error: "Esta análise não possui um mapa original para comparar. Salve a correção novamente." }, 400)
       if (!Array.isArray(job.map_sections) || job.map_sections.length === 0) return json({ error: "Salve uma correção antes de aprová-la como aprendizado." }, 400)
       const { error } = await db.from("ai_song_map_jobs").update({ learning_status: "approved", updated_by: user.id, updated_at: new Date().toISOString() }).eq("id", jobId)
       if (error) throw error
@@ -318,7 +327,7 @@ Deno.serve(async req => {
       const { data: publishedJob, error: publishError } = await db.from("ai_song_map_jobs").update({
         source_title: finalTitle, source_artist: finalArtist,
         original_map_sections: job.original_map_sections || job.map_sections,
-        learning_status: JSON.stringify(job.map_sections || []) === JSON.stringify(cleanSections) ? (job.learning_status || "none") : "pending",
+        learning_status: sameMap(job.map_sections || [], cleanSections) ? (job.learning_status || "none") : "pending",
         map_sections: cleanSections.map(section => ({ ...section, confidence: "medium", notes: null })),
         status: "published", stage: "published", progress_detail: "Mapa publicado na biblioteca compartilhada.",
         updated_by: user.id, approved_by: user.id, approved_at: new Date().toISOString(),
