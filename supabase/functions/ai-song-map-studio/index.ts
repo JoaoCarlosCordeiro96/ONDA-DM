@@ -43,8 +43,11 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
     if (response.status === 401 || response.status === 403) throw new Error("A chave GEMINI_API_KEY foi recusada. Confira a chave e o projeto no Google AI Studio.")
     throw new Error(payload?.error?.message || "Falha ao consultar o Gemini.")
   }
-  const text = typeof payload?.output_text === "string" ? payload.output_text.trim() : Array.isArray(payload?.outputs) ? payload.outputs.flatMap((item: any) => item?.content || []).filter((part: any) => part?.type === "text").map((part: any) => part.text || "").join("").trim() : ""
-  if (!text) throw new Error("O Gemini não retornou conteúdo utilizável.")
+  const text = typeof payload?.output_text === "string" ? payload.output_text.trim() : Array.isArray(payload?.steps) ? payload.steps.filter((step: any) => step?.type === "model_output").flatMap((step: any) => Array.isArray(step.content) ? step.content : []).filter((part: any) => part?.type === "text").map((part: any) => part.text || "").join("").trim() : ""
+  if (!text) {
+    const status = payload?.status || "desconhecido"
+    throw new Error("O Gemini não retornou texto. Status da interação: " + status + ".")
+  }
   return text
 }
 
