@@ -185,7 +185,6 @@ Deno.serve(async req => {
         const suppliedLyrics = typeof body.transcript === "string" ? body.transcript.trim() : ""
         if (suppliedLyrics.length > 45000) return json({ error: "A letra ultrapassa o limite de 45 mil caracteres." }, 413)
         const supadataKey = Deno.env.get("SUPADATA_API_KEY")
-        if (!supadataKey) return json({ error: "A chave SUPADATA_API_KEY não está configurada nos Secrets do Supabase." }, 500)
         if (!job.source_url || !videoId(job.source_url)) return json({ error: "O link do YouTube desta análise é inválido." }, 400)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "acquiring_source", progress_detail: "Obtendo transcrição do YouTube...", updated_by: user.id }).eq("id", jobId)
         let videoTranscript = ""
