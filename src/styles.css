@@ -239,3 +239,13 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 
 .ai-editor-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}.ai-editor-fields label{display:grid;gap:6px;color:#bdbac8;font-size:10px}.ai-editor-fields input,.ai-section-edit-row input,.ai-section-edit-row select,.ai-map-section textarea{min-width:0;width:100%;border:1px solid #403e4b;border-radius:8px;background:#15161c;color:#f4f4f5;padding:9px 10px;font:inherit;font-size:11px;outline:none}.ai-section-edit-row{display:grid;grid-template-columns:minmax(90px,1fr) 58px 90px 30px;gap:7px;align-items:center}.ai-map-section textarea{margin-top:9px;resize:vertical;min-height:48px}.ai-editor-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap;margin-top:18px}.ai-editor-actions .primary-button,.ai-editor-actions .secondary-button{height:36px;margin:0;padding:0 10px;font-size:10px}.ai-editor-actions .primary-button{background:#a996f4}.ai-editor-actions button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:600px){.ai-editor-fields{grid-template-columns:1fr}.ai-section-edit-row{grid-template-columns:minmax(70px,1fr) 48px 75px 28px;gap:5px}.ai-editor-actions{justify-content:stretch}.ai-editor-actions button{flex:1}}
+
+
+/* ONDA DM: notas pessoais por setlist e editor de mapa IA */
+.setlist-section-note{display:grid;gap:5px;margin-top:9px;padding:9px;border:1px solid #393744;border-radius:8px;background:#191a22;color:#aaa6b8;font-size:10px}
+.setlist-section-note textarea{width:100%;min-height:54px;resize:vertical;padding:9px 10px;border:1px solid #403e4b;border-radius:7px;background:#121319;color:#f4f4f5;font:11px 'DM Sans',sans-serif}
+.ai-map-section{cursor:grab;touch-action:pan-y}
+.ai-map-section:active{cursor:grabbing}
+.ai-section-edit-row{grid-template-columns:20px minmax(90px,1fr) 58px 90px 30px}
+.ai-map-section>button{margin-top:8px;min-height:28px;padding:0 8px;font-size:10px}
+@media(max-width:600px){.ai-section-edit-row{grid-template-columns:18px minmax(65px,1fr) 46px 72px 27px;gap:4px}}
