@@ -5,7 +5,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 }
-type Section = { section_type: string; section_number: number; notes?: string | null; confidence?: string }
+type Section = { section_type: string; section_number: number; repeat_count?: number; notes?: string | null; confidence?: string }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 })
@@ -52,13 +52,14 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
 }
 
 async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics") {
-  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Quando houver letra fornecida pelo usuário junto com transcrição automática do vídeo, trate a letra fornecida como fonte principal para reconhecer versos, pré-refrões, refrões e ponte; use a transcrição automática apenas como complemento e para confirmar repetições. Não invente partes instrumentais sem evidência explícita. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Fonte: ${source}.`
+  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Quando houver letra fornecida pelo usuário junto com transcrição automática do vídeo, trate a letra fornecida como fonte principal para reconhecer versos, pré-refrões, refrões e ponte; use a transcrição automática apenas como complemento e para confirmar repetições. Não invente partes instrumentais sem evidência explícita. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.`
   const raw = await geminiGenerate([{ text: prompt }, { text: sourceText.slice(0, 45000) }], apiKey, true)
   let parsed: Record<string, unknown>
   try { parsed = JSON.parse(raw) } catch { throw new Error("O Gemini retornou uma estrutura inválida. Tente novamente.") }
   const sections = Array.isArray(parsed.sections) ? parsed.sections.slice(0, 100).map((s: Section) => ({
     section_type: String(s.section_type || "").trim().slice(0, 80),
     section_number: Number.isFinite(Number(s.section_number)) ? Number(s.section_number) : 1,
+    repeat_count: Math.max(1, Math.min(99, Number.isFinite(Number(s.repeat_count)) ? Math.floor(Number(s.repeat_count)) : 1)),
     confidence: ["high", "medium", "low"].includes(s.confidence || "") ? s.confidence : "low",
     notes: null,
   })).filter((s: Section) => s.section_type) : []
@@ -240,6 +241,7 @@ Deno.serve(async req => {
       const clean: Section[] = sections.map((section: Section) => ({
         section_type: String(section.section_type || "").trim().slice(0, 80),
         section_number: Number.isFinite(Number(section.section_number)) ? Number(section.section_number) : 1,
+        repeat_count: Math.max(1, Math.min(99, Math.floor(Number(section.repeat_count) || 1))),
         notes: null,
         confidence: ["high", "medium", "low"].includes(section.confidence || "") ? section.confidence : "medium",
       }))
@@ -266,6 +268,7 @@ Deno.serve(async req => {
       const cleanSections = (rawSections as Section[]).map(section => ({
         section_type: String(section.section_type || "").trim().slice(0, 80),
         section_number: Number.isFinite(Number(section.section_number)) ? Number(section.section_number) : 1,
+        repeat_count: Math.max(1, Math.min(99, Math.floor(Number(section.repeat_count) || 1))),
       }))
       if (cleanSections.some(section => !section.section_type)) return json({ error: "Toda seção precisa ter um nome." }, 400)
       const finalTitle = typeof body.source_title === "string" ? body.source_title.trim().slice(0, 200) : job.source_title
@@ -284,7 +287,7 @@ Deno.serve(async req => {
       if (songError) throw songError
       const sections = cleanSections.map((section, index) => ({
         song_id: song.id, section_type: section.section_type, section_number: section.section_number || 1,
-        position: index, notes: null,
+        repeat_count: section.repeat_count || 1, position: index, notes: null,
       }))
       const { error: sectionError } = await db.from("song_sections").insert(sections)
       if (sectionError) {
