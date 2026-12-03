@@ -182,12 +182,29 @@ Deno.serve(async req => {
       let sourceText = ""
       let sourceKind: "audio" | "lyrics" | "video" = "lyrics"
       if (body.action === "analyze_youtube") {
+        const suppliedLyrics = typeof body.transcript === "string" ? body.transcript.trim() : ""
+        if (suppliedLyrics.length > 45000) return json({ error: "A letra ultrapassa o limite de 45 mil caracteres." }, 413)
         const supadataKey = Deno.env.get("SUPADATA_API_KEY")
         if (!supadataKey) return json({ error: "A chave SUPADATA_API_KEY não está configurada nos Secrets do Supabase." }, 500)
         if (!job.source_url || !videoId(job.source_url)) return json({ error: "O link do YouTube desta análise é inválido." }, 400)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "acquiring_source", progress_detail: "Obtendo transcrição do YouTube...", updated_by: user.id }).eq("id", jobId)
-        sourceText = await getSupadataTranscript(job.source_url, supadataKey)
-        sourceKind = "video"
+        let videoTranscript = ""
+        if (supadataKey) {
+          try { videoTranscript = await getSupadataTranscript(job.source_url, supadataKey) }
+          catch (error) {
+            if (!suppliedLyrics) throw error
+          }
+        }
+        if (suppliedLyrics && videoTranscript) {
+          sourceText = "LETRA FORNECIDA PELO USUÁRIO (FONTE PRINCIPAL):\n" + suppliedLyrics + "\n\nTRANSCRIÇÃO AUTOMÁTICA DO VÍDEO (FONTE COMPLEMENTAR):\n" + videoTranscript
+          sourceKind = "video_lyrics"
+        } else if (suppliedLyrics) {
+          sourceText = "LETRA FORNECIDA PELO USUÁRIO (ÚNICA FONTE DISPONÍVEL):\n" + suppliedLyrics
+          sourceKind = "video_lyrics"
+        } else {
+          sourceText = videoTranscript
+          sourceKind = "video"
+        }
       } else if (body.action === "analyze_audio") {
         const audioPath = typeof body.audio_path === "string" ? body.audio_path : ""
         if (!audioPath || !audioPath.startsWith(`${jobId}/`)) return json({ error: "Arquivo de áudio inválido para esta análise." }, 400)
