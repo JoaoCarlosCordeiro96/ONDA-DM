@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="66" viewBox="0 0 320 66">
+  <defs>
+    <filter id="luminance-to-alpha" color-interpolation-filters="sRGB">
+      <feColorMatrix type="matrix" values="
+        0 0 0 0 1
+        0 0 0 0 1
+        0 0 0 0 1
+        0.2126 0.7152 0.0722 0 0"/>
+    </filter>
+  </defs>
+  <image href="/onda-sounds-logo-mask.png" x="0" y="0" width="320" height="66" filter="url(#luminance-to-alpha)"/>
+</svg>
