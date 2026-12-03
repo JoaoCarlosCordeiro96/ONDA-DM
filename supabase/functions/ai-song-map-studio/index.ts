@@ -239,12 +239,8 @@ Deno.serve(async req => {
       return json({ success: true })
     }
     if (body.action === "reject") {
-      const { error } = await db.from("ai_song_map_jobs").update({
-        status: "rejected", stage: "rejected", updated_by: user.id, updated_at: new Date().toISOString(),
-        progress_detail: "Análise rejeitada pelo administrador."
-      }).eq("id", jobId)
+      const { error } = await db.from("ai_song_map_jobs").delete().eq("id", jobId)
       if (error) throw error
-      await db.from("ai_song_map_events").insert({ job_id: jobId, actor_id: user.id, event_type: "rejected_to_manual" })
       return json({ success: true, status: "rejected" })
     }
     if (body.action === "publish") {
