@@ -292,6 +292,21 @@ Deno.serve(async req => {
     return json({ error: "Ação não reconhecida." }, 400)
   } catch (error) {
     console.error("AI_STUDIO_ERROR", error)
-    return json({ error: error instanceof Error ? error.message : "Erro interno." }, 500)
+    const detail = error && typeof error === "object"
+      ? error as { message?: unknown; details?: unknown; hint?: unknown; code?: unknown }
+      : null
+    const message = error instanceof Error
+      ? error.message
+      : typeof detail?.message === "string" && detail.message.trim()
+        ? detail.message
+        : typeof error === "string" && error.trim()
+          ? error
+          : "Falha inesperada no servidor."
+    const diagnostics = [
+      typeof detail?.code === "string" ? "Código: " + detail.code : "",
+      typeof detail?.details === "string" ? "Detalhes: " + detail.details : "",
+      typeof detail?.hint === "string" ? "Orientação: " + detail.hint : "",
+    ].filter(Boolean).join(" | ")
+    return json({ error: diagnostics ? message + " — " + diagnostics : message }, 500)
   }
 })
