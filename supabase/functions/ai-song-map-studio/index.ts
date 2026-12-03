@@ -214,7 +214,7 @@ Deno.serve(async req => {
         if (supadataKey) {
           try { videoTranscript = await getSupadataTranscript(job.source_url, supadataKey) }
           catch (error) {
-            if (!suppliedLyrics) throw error
+            if (!suppliedLyrics && !videoContent) throw error
           }
         }
         if (suppliedLyrics && videoTranscript) {
