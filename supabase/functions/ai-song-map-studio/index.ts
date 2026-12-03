@@ -256,8 +256,14 @@ Deno.serve(async req => {
       const finalArtist = typeof body.source_artist === "string" ? body.source_artist.trim().slice(0, 200) : job.source_artist
       if (!finalTitle?.trim() || !finalArtist?.trim()) return json({ error: "Informe o título e o artista antes de publicar." }, 400)
       const { data: song, error: songError } = await db.from("songs").insert({
-        title: finalTitle, artist: finalArtist,
-        youtube_url: job.source_url.startsWith("http") ? job.source_url : null, created_by: user.id,
+        title: finalTitle,
+        artist: finalArtist,
+        reference_version: null,
+        youtube_url: job.source_url.startsWith("http") ? job.source_url : null,
+        original_key: null,
+        original_bpm: null,
+        created_by: user.id,
+        updated_at: new Date().toISOString(),
       }).select("id").single()
       if (songError) throw songError
       const sections = cleanSections.map((section, index) => ({
