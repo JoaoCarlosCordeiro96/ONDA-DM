@@ -60,7 +60,7 @@ async function makeMap(sourceText: string, apiKey: string, source: "audio" | "ly
     section_type: String(s.section_type || "").trim().slice(0, 80),
     section_number: Number.isFinite(Number(s.section_number)) ? Number(s.section_number) : 1,
     confidence: ["high", "medium", "low"].includes(s.confidence || "") ? s.confidence : "low",
-    notes: typeof s.notes === "string" ? s.notes.slice(0, 500) : null,
+    notes: null,
   })).filter((s: Section) => s.section_type) : []
   return { title: typeof parsed.title === "string" ? parsed.title.slice(0, 200) : null, artist: typeof parsed.artist === "string" ? parsed.artist.slice(0, 200) : null, sections }
 }
@@ -248,6 +248,7 @@ Deno.serve(async req => {
       return json({ success: true })
     }
     if (body.action === "publish") {
+      if (job.status === "published") return json({ success: true, already_published: true })
       if (!Array.isArray(job.map_sections) || job.map_sections.length === 0) return json({ error: "Adicione ao menos uma seção antes de publicar." }, 400)
       const { data: song, error: songError } = await db.from("songs").insert({
         title: job.source_title || "Música sem título", artist: job.source_artist || "Artista não identificado",
@@ -256,20 +257,25 @@ Deno.serve(async req => {
       if (songError) throw songError
       const sections = (job.map_sections as Section[]).map((section, index) => ({
         song_id: song.id, section_type: section.section_type, section_number: section.section_number || 1,
-        position: index, notes: section.notes || null,
+        position: index, notes: null,
       }))
       const { error: sectionError } = await db.from("song_sections").insert(sections)
       if (sectionError) {
         await db.from("songs").delete().eq("id", song.id)
         throw sectionError
       }
-      const { error } = await db.from("ai_song_map_jobs").update({
-        status: "published", stage: "published", updated_by: user.id, approved_by: user.id,
-        approved_at: new Date().toISOString(), updated_at: new Date().toISOString(), prompt_notes: null,
-      }).eq("id", jobId)
-      if (error) throw error
+      const { data: publishedJob, error: publishError } = await db.from("ai_song_map_jobs").update({
+        status: "published", stage: "published", progress_detail: "Mapa publicado na biblioteca compartilhada.",
+        updated_by: user.id, approved_by: user.id, approved_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(), completed_at: new Date().toISOString(), prompt_notes: null,
+      }).eq("id", jobId).select("id,status").single()
+      if (publishError || !publishedJob || publishedJob.status !== "published") {
+        await db.from("song_sections").delete().eq("song_id", song.id)
+        await db.from("songs").delete().eq("id", song.id)
+        throw publishError || new Error("A música foi criada, mas não foi possível finalizar a análise.")
+      }
       await db.from("ai_song_map_events").insert({ job_id: jobId, actor_id: user.id, event_type: "approved" })
-      return json({ success: true, song_id: song.id })
+      return json({ success: true, song_id: song.id, status: publishedJob.status })
     }
     return json({ error: "Ação não reconhecida." }, 400)
   } catch (error) {
