@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Bot, Check, Clock3, FileEdit, Plus, RefreshCw, Search, Sparkles, Video, Trash2, Save, Send, X } from 'lucide-react'
+import { ArrowLeft, Bot, Check, Clock3, FileEdit, GripVertical, Plus, RefreshCw, Search, Sparkles, Video, Trash2, Save, Send, X } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
 type Section = { section_type: string; section_number: number; confidence: 'high' | 'medium' | 'low'; notes: string }
@@ -34,6 +34,7 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
   const [title, setTitle] = useState('')
   const [artist, setArtist] = useState('')
   const [sections, setSections] = useState<Section[]>([])
+  const [draggingSection, setDraggingSection] = useState<number | null>(null)
 
   async function action(payload: Record<string, unknown>) {
     const { data, error } = await supabase.functions.invoke('ai-song-map-studio', { body: payload })
@@ -71,7 +72,7 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     setTitle(selected?.source_title || '')
     setArtist(selected?.source_artist || '')
-    setSections((selected?.map_sections || []).map(section => ({ ...section, section_number: section.section_number || 1, confidence: section.confidence || 'medium', notes: section.notes || '' })))
+    setSections((selected?.map_sections || []).map(section => ({ ...section, section_number: section.section_number || 1, confidence: section.confidence || 'medium', notes: '' })))
   }, [selected?.id, selected?.updated_at])
 
   async function submitAnalysis(event: React.FormEvent) {
@@ -118,7 +119,7 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
   async function publishReview() {
     if (!selected || !window.confirm('Aprovar e publicar este mapa na biblioteca compartilhada?')) return
     setSaving(true); setNotice('')
-    try { await action({ action: 'publish', job_id: selected.id }); await loadJobs(true); setTab('published'); setSelectedId(selected.id); setNotice('Mapa publicado na biblioteca compartilhada.') }
+    try { await action({ action: 'publish', job_id: selected.id }); setTab('published'); await loadJobs(true); setSelectedId(selected.id); setNotice('Mapa publicado na biblioteca compartilhada.') }
     catch (error) { setNotice(error instanceof Error ? error.message : 'Não foi possível publicar.') }
     finally { setSaving(false) }
   }
@@ -148,7 +149,7 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
       {selected.error_message && <div className="ai-error"><strong>Não foi possível concluir a análise</strong><p>{selected.error_message}</p><small>Etapa: {stageLabels[selected.stage] || selected.stage}</small></div>}
       <div className="ai-editor-fields"><label>Título<input value={title} onChange={event => setTitle(event.target.value)}/></label><label>Artista<input value={artist} onChange={event => setArtist(event.target.value)}/></label></div>
       <div className="ai-preview-title"><div><p className="eyebrow">PRÉVIA DO MAPA</p><h3>Estrutura musical</h3></div><span>{sections.length} seções</span></div>
-      <div className="ai-map-preview">{sections.map((section, index) => <article className="ai-map-section" key={index}><div className="ai-section-edit-row"><input aria-label="Nome da seção" value={section.section_type} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, section_type: event.target.value } : item))}/><input aria-label="Número da seção" type="number" min="1" value={section.section_number} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, section_number: Number(event.target.value) } : item))}/><select aria-label="Confiança" value={section.confidence} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, confidence: event.target.value as Section['confidence'] } : item))}><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select><button className="icon-button danger" title="Remover seção" onClick={() => setSections(current => current.filter((_, i) => i !== index))}><Trash2 size={14}/></button></div><textarea value={section.notes} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, notes: event.target.value } : item))} placeholder="Anotações da seção (opcional)"/></article>)}</div>
+      <div className="ai-map-preview">{sections.map((section, index) => <article className="ai-map-section" key={index} draggable onDragStart={event => { setDraggingSection(index); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)) }} onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const from = Number(event.dataTransfer.getData('text/plain')); if (!Number.isInteger(from) || from < 0 || from >= sections.length || from === index) return; setSections(current => { const next = [...current]; const [moved] = next.splice(from, 1); next.splice(index, 0, moved); return next }); setDraggingSection(null) }} onDragEnd={() => setDraggingSection(null)} style={{ opacity: draggingSection === index ? 0.55 : 1 }}><div className="ai-section-edit-row"><span title="Arraste para reorganizar" style={{display:"grid",placeItems:"center",cursor:"grab",color:"#9b94ae"}}><GripVertical size={16}/></span><input aria-label="Nome da seção" value={section.section_type} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, section_type: event.target.value } : item))}/><input aria-label="Número da seção" type="number" min="1" value={section.section_number} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, section_number: Number(event.target.value) } : item))}/><select aria-label="Confiança" value={section.confidence} onChange={event => setSections(current => current.map((item, i) => i === index ? { ...item, confidence: event.target.value as Section['confidence'] } : item))}><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select><button className="icon-button danger" title="Remover seção" onClick={() => setSections(current => current.filter((_, i) => i !== index))}><Trash2 size={14}/></button></div><button type="button" className="secondary-button" onClick={() => setSections(current => [...current.slice(0,index+1), { ...blankSection(), section_number: 1 }, ...current.slice(index+1)])}><Plus size={13}/> Inserir seção abaixo</button></article>)}</div>
       <div className="ai-editor-actions"><button className="secondary-button" onClick={() => setSections(current => [...current, { ...blankSection(), section_number: current.filter(item => item.section_type === 'Introdução').length + 1 }])}><Plus size={14}/> Adicionar seção</button><button className="secondary-button" disabled={saving} onClick={() => void rejectReview()}><X size={14}/> Rejeitar análise</button><button className="secondary-button" disabled={saving} onClick={() => void saveReview()}><Save size={14}/> Salvar edição</button><button className="primary-button" disabled={saving || sections.length === 0 || selected.status === 'published'} onClick={() => void publishReview()}><Check size={15}/> Aprovar e publicar</button></div>
       <div className="ai-review-footer"><small>Solicitada em {new Date(selected.created_at).toLocaleString('pt-BR')}</small><a href={selected.source_url} target="_blank" rel="noreferrer">Abrir referência ↗</a></div>
     </>}</section></div>
