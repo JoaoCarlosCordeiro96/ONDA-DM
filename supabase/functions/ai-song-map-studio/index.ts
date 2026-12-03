@@ -85,28 +85,6 @@ async function uploadAudioForAnalysis(file: Blob, fileName: string, apiKey: stri
   return { mimeType, fileUri: payload.file.uri, googleFileName: payload.file.name };
 }
 
-async function transcribeWithGemini(file: Blob, fileName: string, apiKey: string): Promise<string> {
-  const mimeType = file.type || "audio/mpeg"
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  const start = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files?key=" + encodeURIComponent(apiKey), {
-    method: "POST", headers: { "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(bytes.byteLength), "X-Goog-Upload-Header-Content-Type": mimeType, "Content-Type": "application/json" },
-    body: JSON.stringify({ file: { display_name: fileName.slice(0, 100) } }),
-  })
-  if (!start.ok) throw new Error((await start.text()) || "Não foi possível iniciar o envio do áudio ao Gemini.")
-  const uploadUrl = start.headers.get("x-goog-upload-url")
-  if (!uploadUrl) throw new Error("O Gemini não retornou o endereço de envio do áudio.")
-  const uploaded = await fetch(uploadUrl, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(bytes.byteLength), "Content-Type": mimeType }, body: bytes })
-  const uploadedPayload = await uploaded.json()
-  if (!uploaded.ok || !uploadedPayload?.file?.uri) throw new Error(uploadedPayload?.error?.message || "Falha ao enviar o áudio ao Gemini.")
-  const fileUri = uploadedPayload.file.uri
-  const googleFileName = uploadedPayload.file.name
-  try {
-    return await geminiGenerate([{ text: "Transcreva fielmente todo o conteúdo vocal audível deste áudio em português. Preserve a ordem das linhas e repetições. Não invente trechos inaudíveis. Retorne somente a transcrição, sem comentários." }, { fileData: { mimeType, fileUri } }], apiKey)
-  } finally {
-    if (googleFileName) await fetch("https://generativelanguage.googleapis.com/v1beta/" + googleFileName + "?key=" + encodeURIComponent(apiKey), { method: "DELETE" }).catch(() => undefined)
-  }
-}
-
 async function getSupadataTranscript(videoUrl: string, apiKey: string): Promise<string> {
   async function requestTranscript(mode: "auto" | "generate") {
     const endpoint = new URL("https://api.supadata.ai/v1/transcript")
@@ -338,7 +316,10 @@ Deno.serve(async req => {
         throw sectionError
       }
       const { data: publishedJob, error: publishError } = await db.from("ai_song_map_jobs").update({
-        source_title: finalTitle, source_artist: finalArtist, map_sections: cleanSections.map(section => ({ ...section, confidence: "medium", notes: null })),
+        source_title: finalTitle, source_artist: finalArtist,
+        original_map_sections: job.original_map_sections || job.map_sections,
+        learning_status: JSON.stringify(job.map_sections || []) === JSON.stringify(cleanSections) ? (job.learning_status || "none") : "pending",
+        map_sections: cleanSections.map(section => ({ ...section, confidence: "medium", notes: null })),
         status: "published", stage: "published", progress_detail: "Mapa publicado na biblioteca compartilhada.",
         updated_by: user.id, approved_by: user.id, approved_at: new Date().toISOString(),
         updated_at: new Date().toISOString(), completed_at: new Date().toISOString(), prompt_notes: null,
