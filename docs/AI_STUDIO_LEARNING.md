@@ -3,7 +3,7 @@
 ## Análise multimodal
 - Arquivos de áudio enviados pelo administrador são anexados diretamente à solicitação de análise estrutural do Gemini.
 - A letra/transcrição é material complementar, não substitui a escuta do áudio.
-- Links do YouTube continuam dependendo da transcrição textual disponível; o sistema não baixa nem extrai o áudio do YouTube.
+- Links públicos do YouTube são enviados diretamente ao Gemini como vídeo, para análise da trilha sonora e do conteúdo visual; a transcrição Supadata/letra é complementar. O sistema não baixa nem re-hospeda o vídeo.
 - As orientações do administrador são incorporadas somente à análise atual.
 
 ## Aprendizado por correções
