@@ -224,7 +224,7 @@ Deno.serve(async req => {
       const clean: Section[] = sections.map((section: Section) => ({
         section_type: String(section.section_type || "").trim().slice(0, 80),
         section_number: Number.isFinite(Number(section.section_number)) ? Number(section.section_number) : 1,
-        notes: typeof section.notes === "string" ? section.notes.slice(0, 1000) : null,
+        notes: null,
         confidence: ["high", "medium", "low"].includes(section.confidence || "") ? section.confidence : "medium",
       }))
       if (clean.some(section => !section.section_type)) return json({ error: "Toda seção precisa ter um nome." }, 400)
