@@ -240,22 +240,31 @@ Deno.serve(async req => {
     }
     if (body.action === "reject") {
       const { error } = await db.from("ai_song_map_jobs").update({
-        status: "manual_edit", stage: "review", updated_by: user.id, updated_at: new Date().toISOString(),
-        progress_detail: "Devolvida para edição manual."
+        status: "rejected", stage: "rejected", updated_by: user.id, updated_at: new Date().toISOString(),
+        progress_detail: "Análise rejeitada pelo administrador."
       }).eq("id", jobId)
       if (error) throw error
       await db.from("ai_song_map_events").insert({ job_id: jobId, actor_id: user.id, event_type: "rejected_to_manual" })
-      return json({ success: true })
+      return json({ success: true, status: "rejected" })
     }
     if (body.action === "publish") {
-      if (job.status === "published") return json({ success: true, already_published: true })
-      if (!Array.isArray(job.map_sections) || job.map_sections.length === 0) return json({ error: "Adicione ao menos uma seção antes de publicar." }, 400)
+      if (job.status === "published") return json({ success: true, already_published: true, song_id: job.published_song_id || null })
+      const rawSections = Array.isArray(body.map_sections) ? body.map_sections : job.map_sections
+      if (!Array.isArray(rawSections) || rawSections.length === 0 || rawSections.length > 100) return json({ error: "Adicione ao menos uma seção antes de publicar." }, 400)
+      const cleanSections = (rawSections as Section[]).map(section => ({
+        section_type: String(section.section_type || "").trim().slice(0, 80),
+        section_number: Number.isFinite(Number(section.section_number)) ? Number(section.section_number) : 1,
+      }))
+      if (cleanSections.some(section => !section.section_type)) return json({ error: "Toda seção precisa ter um nome." }, 400)
+      const finalTitle = typeof body.source_title === "string" ? body.source_title.trim().slice(0, 200) : job.source_title
+      const finalArtist = typeof body.source_artist === "string" ? body.source_artist.trim().slice(0, 200) : job.source_artist
+      if (!finalTitle?.trim() || !finalArtist?.trim()) return json({ error: "Informe o título e o artista antes de publicar." }, 400)
       const { data: song, error: songError } = await db.from("songs").insert({
-        title: job.source_title || "Música sem título", artist: job.source_artist || "Artista não identificado",
+        title: finalTitle, artist: finalArtist,
         youtube_url: job.source_url.startsWith("http") ? job.source_url : null, created_by: user.id,
       }).select("id").single()
       if (songError) throw songError
-      const sections = (job.map_sections as Section[]).map((section, index) => ({
+      const sections = cleanSections.map((section, index) => ({
         song_id: song.id, section_type: section.section_type, section_number: section.section_number || 1,
         position: index, notes: null,
       }))
@@ -265,6 +274,7 @@ Deno.serve(async req => {
         throw sectionError
       }
       const { data: publishedJob, error: publishError } = await db.from("ai_song_map_jobs").update({
+        source_title: finalTitle, source_artist: finalArtist, map_sections: cleanSections.map(section => ({ ...section, confidence: "medium", notes: null })),
         status: "published", stage: "published", progress_detail: "Mapa publicado na biblioteca compartilhada.",
         updated_by: user.id, approved_by: user.id, approved_at: new Date().toISOString(),
         updated_at: new Date().toISOString(), completed_at: new Date().toISOString(), prompt_notes: null,
