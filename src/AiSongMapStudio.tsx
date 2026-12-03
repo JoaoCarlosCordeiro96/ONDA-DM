@@ -25,7 +25,7 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
   const [saving, setSaving] = useState(false)
   const [search, setSearch] = useState('')
   const [youtubeUrl, setYoutubeUrl] = useState('')
-  const [inputMode, setInputMode] = useState<'youtube' | 'audio' | 'lyrics'>('youtube')
+  const [inputMode, setInputMode] = useState<'youtube' | 'audio' | 'lyrics' | 'youtube_lyrics'>('youtube')
   const [audioFile, setAudioFile] = useState<File | null>(null)
   const [transcript, setTranscript] = useState('')
   const [notes, setNotes] = useState('')
@@ -80,8 +80,9 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
     try {
       if (inputMode === 'audio' && !audioFile) throw new Error('Selecione um arquivo de áudio.')
       if (inputMode === 'audio' && audioFile && audioFile.size > 25 * 1024 * 1024) throw new Error('O áudio deve ter no máximo 25 MB.')
-      if (inputMode === 'lyrics' && transcript.trim().length < 30) throw new Error('Cole uma letra ou transcrição com pelo menos 30 caracteres.')
-      const result = await action({ action: 'create', source_url: inputMode === 'youtube' ? youtubeUrl : '', input_mode: inputMode, notes })
+      if ((inputMode === 'lyrics' || inputMode === 'youtube_lyrics') && transcript.trim().length < 30) throw new Error('Cole uma letra ou transcrição com pelo menos 30 caracteres.')
+      if ((inputMode === 'youtube' || inputMode === 'youtube_lyrics') && !youtubeUrl.trim()) throw new Error('Informe um link válido do YouTube.')
+      const result = await action({ action: 'create', source_url: inputMode === 'youtube' || inputMode === 'youtube_lyrics' ? youtubeUrl : '', input_mode: inputMode === 'youtube_lyrics' ? 'youtube' : inputMode, notes })
       const jobId = result.job.id as string
       if (inputMode === 'audio' && audioFile) {
         const safeName = audioFile.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100)
@@ -91,8 +92,8 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
         await action({ action: 'analyze_audio', job_id: jobId, audio_path: storagePath })
       } else if (inputMode === 'lyrics') {
         await action({ action: 'analyze_text', job_id: jobId, transcript })
-      } else if (inputMode === 'youtube') {
-        await action({ action: 'analyze_youtube', job_id: jobId })
+      } else if (inputMode === 'youtube' || inputMode === 'youtube_lyrics') {
+        await action({ action: 'analyze_youtube', job_id: jobId, transcript: inputMode === 'youtube_lyrics' ? transcript : '' })
       }
       setYoutubeUrl(''); setNotes(''); setTranscript(''); setAudioFile(null); setShowNew(false); setTab('awaiting_review')
       await loadJobs(true); setSelectedId(jobId)
@@ -154,11 +155,11 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
       <div className="ai-form-title"><Video size={18}/><div><strong>Nova análise musical</strong><small>Escolha a fonte disponível para identificar a estrutura da música.</small></div></div>
       <label>Fonte de análise</label>
       <select value={inputMode} onChange={event => setInputMode(event.target.value as 'youtube' | 'audio' | 'lyrics')}>
-        <option value="youtube">Link do YouTube</option><option value="audio">Enviar arquivo de áudio</option><option value="lyrics">Colar letra ou transcrição</option>
+        <option value="youtube">Somente link do YouTube</option><option value="youtube_lyrics">Link do YouTube + letra</option><option value="audio">Enviar arquivo de áudio</option><option value="lyrics">Somente letra ou transcrição</option>
       </select>
-      {inputMode === 'youtube' && <><label>Link do YouTube</label><input type="url" value={youtubeUrl} onChange={event => setYoutubeUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=..." required/><small>O link registra a referência. Para análise automática, use um áudio autorizado ou uma transcrição.</small></>}
+      {(inputMode === 'youtube' || inputMode === 'youtube_lyrics') && <><label>Link do YouTube</label><input type="url" value={youtubeUrl} onChange={event => setYoutubeUrl(event.target.value)} placeholder="https://www.youtube.com/watch?v=..." required/><small>O sistema tentará obter a transcrição do vídeo.</small></>}
       {inputMode === 'audio' && <><label>Arquivo de áudio</label><input type="file" accept="audio/mpeg,audio/mp4,audio/wav,audio/x-wav,audio/aac,audio/ogg,audio/webm,audio/flac,.mp3,.m4a,.wav,.aac,.ogg,.webm,.flac" onChange={event => setAudioFile(event.target.files?.[0] || null)} required/><small>Máximo de 25 MB. O arquivo será enviado de forma privada e removido após a transcrição.</small></>}
-      {inputMode === 'lyrics' && <><label>Letra ou transcrição</label><textarea value={transcript} onChange={event => setTranscript(event.target.value)} placeholder="Cole aqui a letra ou transcrição..." rows={6} required/><small>Somente a letra pode não revelar interlúdios, solos e outras partes instrumentais.</small></>}
+      {(inputMode === 'lyrics' || inputMode === 'youtube_lyrics') && <><label>{inputMode === 'youtube_lyrics' ? 'Letra da música' : 'Letra ou transcrição'}</label><textarea value={transcript} onChange={event => setTranscript(event.target.value)} placeholder="Cole aqui a letra completa..." rows={6} required/><small>{inputMode === 'youtube_lyrics' ? 'A letra será usada como fonte principal para identificar as seções; a transcrição do vídeo será complementar.' : 'Somente a letra pode não revelar interlúdios, solos e outras partes instrumentais.'}</small></>}
       <label>Orientações adicionais <span>(opcional)</span></label><textarea value={notes} onChange={event => setNotes(event.target.value)} placeholder="Ex.: atenção à repetição do refrão final..." rows={2}/>
       <div className="ai-form-footer"><small>As orientações serão descartadas após o processamento.</small><button className="primary-button" type="submit" disabled={saving}>{saving ? 'Processando...' : 'Iniciar análise'} <Send size={15}/></button></div>
     </form>}
@@ -167,7 +168,7 @@ export default function AiSongMapStudio({ onBack }: { onBack: () => void }) {
     <div className="ai-studio-workspace"><aside className="ai-job-panel"><div className="ai-job-search"><Search size={15}/><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Buscar música ou artista"/></div>
       {loading ? <p className="muted">Carregando análises...</p> : visibleJobs.length === 0 ? <div className="ai-empty"><Bot size={26}/><strong>Nenhuma análise nesta fila</strong><span>Quando uma análise chegar a esta etapa, ela aparecerá aqui.</span></div> : visibleJobs.map(job => <button key={job.id} className={selected?.id === job.id ? 'ai-job-row selected' : 'ai-job-row'} onClick={() => setSelectedId(job.id)}><span className="ai-job-status"><Clock3 size={13}/>{job.status === 'queued' ? 'Na fila' : job.status === 'processing' ? 'Em processamento' : job.status === 'awaiting_review' ? 'Aguardando revisão' : job.status === 'manual_edit' ? 'Edição manual' : 'Publicada'}</span><strong>{job.source_title || 'Título ainda não identificado'}</strong><small>{job.source_artist || 'Artista não identificado'}</small><span className="ai-job-date">{new Date(job.created_at).toLocaleDateString('pt-BR')}</span></button>)}
     </aside><section className="ai-review-panel">{!selected ? <div className="ai-empty ai-review-empty"><FileEdit size={30}/><strong>Área de revisão</strong><span>Selecione uma análise na lista para conferir o mapa musical.</span></div> : <>
-      <div className="ai-review-heading"><div><p className="eyebrow">REVISÃO DO MAPA</p><h2>{selected.source_title || 'Música sem título identificado'}</h2><p>{selected.source_artist || 'Artista não identificado'}</p></div><span className="ai-source-pill">{selected.analysis_source === 'video' ? 'Análise do vídeo' : selected.analysis_source === 'lyrics' ? 'Fonte de letra' : 'Fonte não definida'}</span></div>
+      <div className="ai-review-heading"><div><p className="eyebrow">REVISÃO DO MAPA</p><h2>{selected.source_title || 'Música sem título identificado'}</h2><p>{selected.source_artist || 'Artista não identificado'}</p></div><span className="ai-source-pill">{selected.analysis_source === 'video_lyrics' ? 'Vídeo + letra' : selected.analysis_source === 'video' ? 'Análise do vídeo' : selected.analysis_source === 'lyrics' ? 'Fonte de letra' : 'Fonte não definida'}</span></div>
       {(selected.status === 'queued' || selected.status === 'processing') && <div className="ai-progress"><strong>{stageLabels[selected.stage] || selected.stage}</strong><p>{selected.progress_detail || 'A análise ainda está em andamento.'}</p></div>}
       {selected.error_message && <div className="ai-error"><strong>Não foi possível concluir a análise</strong><p>{selected.error_message}</p><small>Etapa: {stageLabels[selected.stage] || selected.stage}</small></div>}
       <div className="ai-editor-fields"><label>Título<input value={title} onChange={event => setTitle(event.target.value)}/></label><label>Artista<input value={artist} onChange={event => setArtist(event.target.value)}/></label></div>
