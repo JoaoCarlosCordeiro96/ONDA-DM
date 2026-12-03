@@ -249,3 +249,10 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 .ai-section-edit-row{grid-template-columns:20px minmax(90px,1fr) 58px 90px 30px}
 .ai-map-section>button{margin-top:8px;min-height:28px;padding:0 8px;font-size:10px}
 @media(max-width:600px){.ai-section-edit-row{grid-template-columns:18px minmax(65px,1fr) 46px 72px 27px;gap:4px}}
+
+/* Section repeat-count controls */
+.section-repeat-control,.ai-repeat-control{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted,#9b94ae);white-space:nowrap}
+.section-repeat-control input,.ai-repeat-control input{width:58px;min-width:0;padding:7px 6px;border:1px solid var(--border,#393345);border-radius:8px;background:var(--surface,#17141f);color:inherit;text-align:center;font:inherit}
+.section-repeat-badge{display:inline-flex;align-items:center;justify-content:center;margin-left:5px;padding:2px 7px;border-radius:999px;background:rgba(155,148,174,.16);font-size:.72em;font-style:normal;font-weight:700}
+.ai-repeat-control{gap:5px}
+@media(max-width:640px){.section-card-head{flex-wrap:wrap}.section-repeat-control{margin-left:auto}.ai-section-edit-row{flex-wrap:wrap}.ai-repeat-control input{width:52px}}
