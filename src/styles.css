@@ -82,7 +82,7 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 .section-form-row{display:grid;grid-template-columns:1fr 110px;gap:8px;margin-bottom:8px}.section-form-row input{width:100%}
 .secondary-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:35px;padding:0 11px;border:1px solid #51496a;border-radius:8px;background:#292438;color:#d5ccff;font:600 10px 'DM Sans',sans-serif;cursor:pointer}
 .empty-state,.empty-detail{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:45px 18px;color:#8f8d9a;text-align:center}.empty-state strong,.empty-detail h3{margin:0;color:#d9d7e0;font:700 14px Manrope,sans-serif}.empty-state span,.empty-detail p,.muted{margin:0;color:#898895;font-size:11px;line-height:1.6}.empty-detail{min-height:350px}.empty-detail p{max-width:230px}
-.modal-backdrop{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:18px;background:#08090dc9;backdrop-filter:blur(7px)}
+.modal-backdrop{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:18px;background:#08090dc9;backdrop-filter:blur(7px)}
 .edit-modal{width:min(100%,500px);max-height:min(90vh,800px);overflow:auto;padding:23px;border:1px solid #454252;border-radius:17px;background:#202128;box-shadow:0 25px 90px #0009}
 .modal-heading{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:18px}.modal-heading .eyebrow{margin:0 0 7px}.modal-heading h2{margin:0;font-size:19px}
 .edit-modal form{display:flex;flex-direction:column;gap:7px}.edit-modal label{margin-top:5px;color:#c9c6d2;font-size:10px;font-weight:600}
@@ -220,7 +220,7 @@ h1{margin:0;font-family:Manrope,sans-serif;font-size:clamp(42px,8vw,70px);line-h
 .detail-modal-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid #393744}
 .detail-modal-toolbar .secondary-button{min-height:36px}
 .song-detail-modal .detail-top{margin-bottom:20px}
-.song-detail-modal .section-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.song-detail-modal .section-list{display:flex;flex-direction:column;gap:10px}
 .song-detail-modal .section-card{margin:0}
 @media(max-width:650px){.song-modal-backdrop{padding:8px;align-items:center}.song-detail-modal{width:100%;max-height:94dvh;padding:16px 13px;border-radius:15px}.song-detail-modal .section-list{grid-template-columns:1fr}.detail-modal-toolbar{margin-bottom:15px}}
 
