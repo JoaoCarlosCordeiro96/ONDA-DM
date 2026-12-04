@@ -9,6 +9,15 @@ type Section = { section_type: string; section_number: number; repeat_count?: nu
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { ...corsHeaders, "Content-Type": "application/json" },
 })
+function sameMap(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false
+  const normalize = (items: Section[]) => items.map(item => ({
+    section_type: String(item.section_type || "").trim(),
+    section_number: Number(item.section_number) || 1,
+    repeat_count: Math.max(1, Number(item.repeat_count) || 1),
+  }))
+  return JSON.stringify(normalize(a as Section[])) === JSON.stringify(normalize(b as Section[]))
+}
 function videoId(value: string): string | null {
   try {
     const url = new URL(value)
@@ -24,7 +33,7 @@ function videoId(value: string): string | null {
 async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = false): Promise<string> {
   const input = contents.map((part: any) => {
     if (part.text) return { type: "text", text: part.text }
-    if (part.fileData?.fileUri) return { type: "file", uri: part.fileData.fileUri, mime_type: part.fileData.mimeType }
+    if (part.fileData?.fileUri) return { type: "audio", uri: part.fileData.fileUri, mime_type: part.fileData.mimeType }
     return part
   })
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
@@ -51,10 +60,13 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
   return text
 }
 
-async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics") {
-  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Quando houver letra fornecida pelo usuário junto com transcrição automática do vídeo, trate a letra fornecida como fonte principal para reconhecer versos, pré-refrões, refrões e ponte; use a transcrição automática apenas como complemento e para confirmar repetições. Não invente partes instrumentais sem evidência explícita. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.`
-  const raw = await geminiGenerate([{ text: prompt }, { text: sourceText.slice(0, 45000) }], apiKey, true)
-  let parsed: Record<string, unknown>
+async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics", mediaContent?: { type: "audio" | "video"; uri: string; mime_type: string }, notes = "", learningExamples: unknown[] = []) {
+  const prompt = `Você é um assistente especializado em análise estrutural de músicas para músicos. Use SOMENTE evidências do material fornecido. Quando houver áudio ou vídeo, OUÇA E ANALISE A TRILHA SONORA ORIGINAL diretamente: identifique mudanças de arranjo, introduções, interlúdios, solos, pausas, finais e repetições instrumentais, mesmo quando não houver voz. Não trate a transcrição como substituta do áudio. Use a letra apenas para reconhecer as partes vocais e confirmar repetições. Quando não houver áudio e a fonte for apenas letra/transcrição, não deduza seções instrumentais. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Não crie partes sem evidência; sinalize baixa confiança quando houver dúvida. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.${notes ? "\\nOrientações do administrador para esta análise: " + notes : ""}${learningExamples.length ? "\\nExemplos de correções anteriores aprovadas por administradores (use como referência de critérios, nunca copie estruturas sem evidência no material atual): " + JSON.stringify(learningExamples) : ""}`;
+  const contents: any[] = [{ text: prompt }];
+  if (sourceText.trim()) contents.push({ text: "LETRA / TRANSCRIÇÃO DE APOIO:\\n" + sourceText.slice(0, 45000) });
+  if (mediaContent) contents.push(mediaContent);
+  const raw = await geminiGenerate(contents, apiKey, true);
+  let parsed: Record<string, unknown>;
   try { parsed = JSON.parse(raw) } catch { throw new Error("O Gemini retornou uma estrutura inválida. Tente novamente.") }
   const sections = Array.isArray(parsed.sections) ? parsed.sections.slice(0, 100).map((s: Section) => ({
     section_type: String(s.section_type || "").trim().slice(0, 80),
@@ -62,30 +74,24 @@ async function makeMap(sourceText: string, apiKey: string, source: "audio" | "ly
     repeat_count: Math.max(1, Math.min(99, Number.isFinite(Number(s.repeat_count)) ? Math.floor(Number(s.repeat_count)) : 1)),
     confidence: ["high", "medium", "low"].includes(s.confidence || "") ? s.confidence : "low",
     notes: null,
-  })).filter((s: Section) => s.section_type) : []
-  return { title: typeof parsed.title === "string" ? parsed.title.slice(0, 200) : null, artist: typeof parsed.artist === "string" ? parsed.artist.slice(0, 200) : null, sections }
+  })).filter((s: Section) => s.section_type) : [];
+  return { title: typeof parsed.title === "string" ? parsed.title.slice(0, 200) : null, artist: typeof parsed.artist === "string" ? parsed.artist.slice(0, 200) : null, sections };
 }
 
-async function transcribeWithGemini(file: Blob, fileName: string, apiKey: string): Promise<string> {
-  const mimeType = file.type || "audio/mpeg"
-  const bytes = new Uint8Array(await file.arrayBuffer())
+async function uploadAudioForAnalysis(file: Blob, fileName: string, apiKey: string): Promise<{ mimeType: string; fileUri: string; googleFileName: string }> {
+  const mimeType = file.type || "audio/mpeg";
+  const bytes = new Uint8Array(await file.arrayBuffer());
   const start = await fetch("https://generativelanguage.googleapis.com/upload/v1beta/files?key=" + encodeURIComponent(apiKey), {
     method: "POST", headers: { "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start", "X-Goog-Upload-Header-Content-Length": String(bytes.byteLength), "X-Goog-Upload-Header-Content-Type": mimeType, "Content-Type": "application/json" },
     body: JSON.stringify({ file: { display_name: fileName.slice(0, 100) } }),
-  })
-  if (!start.ok) throw new Error((await start.text()) || "Não foi possível iniciar o envio do áudio ao Gemini.")
-  const uploadUrl = start.headers.get("x-goog-upload-url")
-  if (!uploadUrl) throw new Error("O Gemini não retornou o endereço de envio do áudio.")
-  const uploaded = await fetch(uploadUrl, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(bytes.byteLength), "Content-Type": mimeType }, body: bytes })
-  const uploadedPayload = await uploaded.json()
-  if (!uploaded.ok || !uploadedPayload?.file?.uri) throw new Error(uploadedPayload?.error?.message || "Falha ao enviar o áudio ao Gemini.")
-  const fileUri = uploadedPayload.file.uri
-  const googleFileName = uploadedPayload.file.name
-  try {
-    return await geminiGenerate([{ text: "Transcreva fielmente todo o conteúdo vocal audível deste áudio em português. Preserve a ordem das linhas e repetições. Não invente trechos inaudíveis. Retorne somente a transcrição, sem comentários." }, { fileData: { mimeType, fileUri } }], apiKey)
-  } finally {
-    if (googleFileName) await fetch("https://generativelanguage.googleapis.com/v1beta/" + googleFileName + "?key=" + encodeURIComponent(apiKey), { method: "DELETE" }).catch(() => undefined)
-  }
+  });
+  if (!start.ok) throw new Error((await start.text()) || "Não foi possível iniciar o envio do áudio ao Gemini.");
+  const uploadUrl = start.headers.get("x-goog-upload-url");
+  if (!uploadUrl) throw new Error("O Gemini não retornou o endereço de envio do áudio.");
+  const uploaded = await fetch(uploadUrl, { method: "POST", headers: { "X-Goog-Upload-Offset": "0", "X-Goog-Upload-Command": "upload, finalize", "Content-Length": String(bytes.byteLength), "Content-Type": mimeType }, body: bytes });
+  const payload = await uploaded.json();
+  if (!uploaded.ok || !payload?.file?.uri) throw new Error(payload?.error?.message || "Falha ao enviar o áudio ao Gemini.");
+  return { mimeType, fileUri: payload.file.uri, googleFileName: payload.file.name };
 }
 
 async function getSupadataTranscript(videoUrl: string, apiKey: string): Promise<string> {
@@ -181,18 +187,21 @@ Deno.serve(async req => {
       const apiKey = Deno.env.get("GEMINI_API_KEY")
       if (!apiKey) return json({ error: "A chave GEMINI_API_KEY não está configurada nos Secrets do Supabase." }, 500)
       let sourceText = ""
-      let sourceKind: "audio" | "lyrics" | "video" = "lyrics"
+      let sourceKind: "audio" | "lyrics" | "video" | "video_lyrics" = "lyrics"
+      let audioFileData: { mimeType: string; fileUri: string; googleFileName: string } | null = null
+      let videoContent: { type: "video"; uri: string; mime_type: string } | null = null
       if (body.action === "analyze_youtube") {
         const suppliedLyrics = typeof body.transcript === "string" ? body.transcript.trim() : ""
         if (suppliedLyrics.length > 45000) return json({ error: "A letra ultrapassa o limite de 45 mil caracteres." }, 413)
         const supadataKey = Deno.env.get("SUPADATA_API_KEY")
         if (!job.source_url || !videoId(job.source_url)) return json({ error: "O link do YouTube desta análise é inválido." }, 400)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "acquiring_source", progress_detail: "Obtendo transcrição do YouTube...", updated_by: user.id }).eq("id", jobId)
+        videoContent = { type: "video", uri: job.source_url, mime_type: "video/mp4" }
         let videoTranscript = ""
         if (supadataKey) {
           try { videoTranscript = await getSupadataTranscript(job.source_url, supadataKey) }
           catch (error) {
-            if (!suppliedLyrics) throw error
+            if (!suppliedLyrics && !videoContent) throw error
           }
         }
         if (suppliedLyrics && videoTranscript) {
@@ -211,18 +220,30 @@ Deno.serve(async req => {
         const { data: file, error: downloadError } = await db.storage.from("ai-song-audio").download(audioPath)
         if (downloadError || !file) throw new Error("Não foi possível acessar o áudio enviado.")
         if (file.size > 25 * 1024 * 1024) return json({ error: "O arquivo ultrapassa o limite de 25 MB." }, 413)
-        await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Transcrevendo o áudio com Gemini...", audio_path: audioPath, updated_by: user.id }).eq("id", jobId)
-        sourceText = await transcribeWithGemini(file, audioPath.split("/").pop() || "audio-upload", apiKey)
+        const suppliedLyrics = typeof body.transcript === "string" ? body.transcript.trim() : ""
+        if (suppliedLyrics.length > 45000) return json({ error: "A letra ultrapassa o limite de 45 mil caracteres." }, 413)
+        await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Enviando áudio para análise musical multimodal pelo Gemini...", audio_path: audioPath, updated_by: user.id }).eq("id", jobId)
+        audioFileData = await uploadAudioForAnalysis(file, audioPath.split("/").pop() || "audio-upload", apiKey)
+        sourceText = suppliedLyrics
         sourceKind = "audio"
-        await db.storage.from("ai-song-audio").remove([audioPath])
       } else {
         sourceText = typeof body.transcript === "string" ? body.transcript.trim() : ""
         if (sourceText.length < 30) return json({ error: "Cole uma letra ou transcrição com pelo menos 30 caracteres." }, 400)
         if (sourceText.length > 45000) return json({ error: "O texto ultrapassa o limite de 45 mil caracteres." }, 413)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Analisando a letra/transcrição...", updated_by: user.id }).eq("id", jobId)
       }
-      if (!sourceText.trim()) throw new Error("Não foi possível obter uma transcrição utilizável.")
-      const result = await makeMap(sourceText, apiKey, sourceKind)
+      if (!sourceText.trim() && !audioFileData && !videoContent) throw new Error("Não foi possível obter material utilizável para a análise.")
+      const { data: approvedLearning } = await db.from("ai_song_map_jobs")
+        .select("source_title,source_artist,analysis_source,original_map_sections,map_sections")
+        .eq("learning_status", "approved").not("original_map_sections", "is", null)
+        .order("updated_at", { ascending: false }).limit(5)
+      let result
+      try {
+        result = await makeMap(sourceText, apiKey, sourceKind, audioFileData ? { type: "audio", uri: audioFileData.fileUri, mime_type: audioFileData.mimeType } : videoContent || undefined, typeof job.prompt_notes === "string" ? job.prompt_notes : "", approvedLearning || [])
+      } finally {
+        if (audioFileData?.googleFileName) await fetch("https://generativelanguage.googleapis.com/v1beta/" + audioFileData.googleFileName + "?key=" + encodeURIComponent(apiKey), { method: "DELETE" }).catch(() => undefined)
+        if (body.action === "analyze_audio" && typeof body.audio_path === "string") await db.storage.from("ai-song-audio").remove([body.audio_path])
+      }
       const { error: updateError } = await db.from("ai_song_map_jobs").update({
         source_title: result.title || job.source_title, source_artist: result.artist || job.source_artist,
         map_sections: result.sections, analysis_source: sourceKind,
@@ -249,12 +270,21 @@ Deno.serve(async req => {
       const patch = {
         source_title: typeof body.source_title === "string" ? body.source_title.trim().slice(0, 200) : job.source_title,
         source_artist: typeof body.source_artist === "string" ? body.source_artist.trim().slice(0, 200) : job.source_artist,
+        original_map_sections: job.original_map_sections || job.map_sections,
+        learning_status: sameMap(job.map_sections || [], clean) ? (job.learning_status || "none") : "pending",
         map_sections: clean, status: "manual_edit", stage: "review", updated_by: user.id, updated_at: new Date().toISOString(),
       }
       const { error } = await db.from("ai_song_map_jobs").update(patch).eq("id", jobId)
       if (error) throw error
       await db.from("ai_song_map_events").insert({ job_id: jobId, actor_id: user.id, event_type: "edited" })
       return json({ success: true })
+    }
+    if (body.action === "approve_learning") {
+      if (!Array.isArray(job.original_map_sections)) return json({ error: "Esta análise não possui um mapa original para comparar. Salve a correção novamente." }, 400)
+      if (!Array.isArray(job.map_sections) || job.map_sections.length === 0) return json({ error: "Salve uma correção antes de aprová-la como aprendizado." }, 400)
+      const { error } = await db.from("ai_song_map_jobs").update({ learning_status: "approved", updated_by: user.id, updated_at: new Date().toISOString() }).eq("id", jobId)
+      if (error) throw error
+      return json({ success: true, learning_status: "approved" })
     }
     if (body.action === "reject") {
       const { error } = await db.from("ai_song_map_jobs").delete().eq("id", jobId)
@@ -295,7 +325,10 @@ Deno.serve(async req => {
         throw sectionError
       }
       const { data: publishedJob, error: publishError } = await db.from("ai_song_map_jobs").update({
-        source_title: finalTitle, source_artist: finalArtist, map_sections: cleanSections.map(section => ({ ...section, confidence: "medium", notes: null })),
+        source_title: finalTitle, source_artist: finalArtist,
+        original_map_sections: job.original_map_sections || job.map_sections,
+        learning_status: sameMap(job.map_sections || [], cleanSections) ? (job.learning_status || "none") : "pending",
+        map_sections: cleanSections.map(section => ({ ...section, confidence: "medium", notes: null })),
         status: "published", stage: "published", progress_detail: "Mapa publicado na biblioteca compartilhada.",
         updated_by: user.id, approved_by: user.id, approved_at: new Date().toISOString(),
         updated_at: new Date().toISOString(), completed_at: new Date().toISOString(), prompt_notes: null,
