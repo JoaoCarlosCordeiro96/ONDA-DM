@@ -121,12 +121,14 @@ async function searchCifraClub(title: string, artist: string): Promise<string> {
     const response = await fetch("https://www.cifraclub.com.br/search/?q=" + encodeURIComponent(query), { headers: { "User-Agent": "Mozilla/5.0 (compatible; ONDA-DM/1.0)" } })
     if (!response.ok) return ""
     const html = await response.text()
-    const links = [...html.matchAll(/href=["'](https?:\\/\\/www\\.cifraclub\\.com\\.br\\/[^"'?#]+|\\/[^"'?#]+\\/)["']/gi)].map(m => m[1].startsWith("http") ? m[1] : "https://www.cifraclub.com.br" + m[1])
-    const unique = [...new Set(links)].filter(url => !/\\/(search|explorar|artistas)\\/?$/i.test(new URL(url).pathname)).slice(0, 8)
-    const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim()
+    const links = [...html.matchAll(/href="([^"]+)"/g)]
+      .map(m => m[1].startsWith("http") ? m[1] : "https://www.cifraclub.com.br" + m[1])
+      .filter(url => url.startsWith("https://www.cifraclub.com.br/"))
+      .filter(url => !url.includes("/search/") && !url.includes("/explorar/"))
+    const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim()
     const titleWords = norm(title).split(" ").filter(w => w.length > 2)
     const artistWords = norm(artist).split(" ").filter(w => w.length > 2)
-    for (const candidate of unique) {
+    for (const candidate of [...new Set(links)].slice(0, 10)) {
       const slug = new URL(candidate).pathname.toLowerCase().replace(/[-/]/g, " ")
       const titleScore = titleWords.length ? titleWords.filter(w => slug.includes(w)).length / titleWords.length : 0
       const artistScore = artistWords.length ? artistWords.filter(w => slug.includes(w)).length / artistWords.length : 1
@@ -134,8 +136,10 @@ async function searchCifraClub(title: string, artist: string): Promise<string> {
       const song = await fetch(candidate, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ONDA-DM/1.0)" } })
       if (!song.ok) continue
       const songHtml = await song.text()
-      const headings = [...songHtml.matchAll(/<(?:h[1-6]|strong|b)[^>]*>([\\s\\S]{1,100}?)<\\/(?:h[1-6]|strong|b)>/gi)].map(m => m[1].replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim()).filter(s => /intro|introdução|verso|refrão|pre.?refrão|ponte|interlúdio|solo|final|instrumental/i.test(s))
-      if (headings.length) return "FONTE COMPLEMENTAR CIFRA CLUB: " + candidate + "\\nSeções/cabeçalhos encontrados: " + [...new Set(headings)].slice(0, 40).join(" | ")
+      const headings = [...songHtml.matchAll(/<(?:h[1-6]|strong|b)[^>]*>([\s\S]{1,100}?)<\/(?:h[1-6]|strong|b)>/gi)]
+        .map(m => m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
+        .filter(s => /intro|introdução|verso|refrão|pré.?refrão|ponte|interlúdio|solo|final|instrumental/i.test(s))
+      if (headings.length) return "FONTE COMPLEMENTAR CIFRA CLUB: " + candidate + "\nSeções/cabeçalhos encontrados: " + [...new Set(headings)].slice(0, 40).join(" | ")
     }
   } catch { /* fonte indisponível; continua sem cifra */ }
   return ""
