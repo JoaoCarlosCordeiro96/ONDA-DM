@@ -99,10 +99,50 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
   throw new Error("O Gemini está temporariamente sobrecarregado nos modelos principal e alternativo. O ONDA DM tentou novamente automaticamente, mantendo o vídeo do YouTube como entrada de análise. Aguarde alguns minutos e tente outra vez. Detalhe: " + lastOverloadMessage)
 }
 
+async function getYoutubeMetadata(videoUrl: string) {
+  const response = await fetch("https://www.youtube.com/oembed?url=" + encodeURIComponent(videoUrl) + "&format=json")
+  if (!response.ok) throw new Error("Não foi possível identificar o vídeo do YouTube.")
+  const data = await response.json()
+  let description = ""
+  try {
+    const page = await fetch(videoUrl, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ONDA-DM/1.0)" } })
+    if (page.ok) {
+      const html = await page.text()
+      const match = html.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description)["'][^>]+content=["']([^"']*)["']/i)
+      if (match?.[1]) description = match[1].replace(/&amp;/g, "&").replace(/&quot;/g, "\"").slice(0, 10000)
+    }
+  } catch { /* descrição é opcional */ }
+  return { title: String(data.title || ""), artist: String(data.author_name || ""), description, url: videoUrl }
+}
+async function searchCifraClub(title: string, artist: string): Promise<string> {
+  const query = [title, artist].filter(Boolean).join(" ").trim()
+  if (!query) return ""
+  try {
+    const response = await fetch("https://www.cifraclub.com.br/search/?q=" + encodeURIComponent(query), { headers: { "User-Agent": "Mozilla/5.0 (compatible; ONDA-DM/1.0)" } })
+    if (!response.ok) return ""
+    const html = await response.text()
+    const links = [...html.matchAll(/href=["'](https?:\\/\\/www\\.cifraclub\\.com\\.br\\/[^"'?#]+|\\/[^"'?#]+\\/)["']/gi)].map(m => m[1].startsWith("http") ? m[1] : "https://www.cifraclub.com.br" + m[1])
+    const unique = [...new Set(links)].filter(url => !/\\/(search|explorar|artistas)\\/?$/i.test(new URL(url).pathname)).slice(0, 8)
+    const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\\s+/g, " ").trim()
+    const titleWords = norm(title).split(" ").filter(w => w.length > 2)
+    const artistWords = norm(artist).split(" ").filter(w => w.length > 2)
+    for (const candidate of unique) {
+      const slug = new URL(candidate).pathname.toLowerCase().replace(/[-/]/g, " ")
+      const titleScore = titleWords.length ? titleWords.filter(w => slug.includes(w)).length / titleWords.length : 0
+      const artistScore = artistWords.length ? artistWords.filter(w => slug.includes(w)).length / artistWords.length : 1
+      if (titleScore < 0.6 || artistScore < 0.35) continue
+      const song = await fetch(candidate, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ONDA-DM/1.0)" } })
+      if (!song.ok) continue
+      const songHtml = await song.text()
+      const headings = [...songHtml.matchAll(/<(?:h[1-6]|strong|b)[^>]*>([\\s\\S]{1,100}?)<\\/(?:h[1-6]|strong|b)>/gi)].map(m => m[1].replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim()).filter(s => /intro|introdução|verso|refrão|pre.?refrão|ponte|interlúdio|solo|final|instrumental/i.test(s))
+      if (headings.length) return "FONTE COMPLEMENTAR CIFRA CLUB: " + candidate + "\\nSeções/cabeçalhos encontrados: " + [...new Set(headings)].slice(0, 40).join(" | ")
+    }
+  } catch { /* fonte indisponível; continua sem cifra */ }
+  return ""
+}
 async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics", youtubeVideoUrl = "") {
-  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Quando um vídeo do YouTube for fornecido, ASSISTA E OUÇA DIRETAMENTE O VÍDEO: o áudio real é a fonte principal para identificar introduções instrumentais, versos, refrões, pontes, interlúdios, solos, pausas, repetições, viradas e finalizações. Não dependa apenas da transcrição. Use letra/transcrição apenas como apoio para identificar as partes cantadas. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Não invente partes instrumentais sem evidência explícita. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.`
+  const prompt = `Você é o organizador de mapas musicais do ONDA DM. A referência obrigatória é a gravação específica do YouTube enviada pelo usuário. Use título, artista e descrição extraídos desse vídeo para localizar materiais complementares. Cifras e letras de outros sites são apenas apoio: não presuma que outra versão tenha a mesma estrutura da gravação enviada. Organize somente seções sustentadas pelas evidências fornecidas, na ordem cronológica, registrando cada ocorrência separadamente. Identifique Introdução, Verso, Pré-refrão, Refrão, Pós-refrão, Ponte, Interlúdio, Solo, Instrumental e Final quando existirem. Identifique partes instrumentais apenas com evidência clara. Não invente seções, repetições ou detalhes. Não retorne acordes, tonalidade, BPM, notas, timestamps nem letras. Em notes, explique brevemente a evidência e sua origem (YouTube, cifra, letra ou inferência). Se fontes divergirem, priorize a referência do YouTube e reduza a confiança. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Fonte: ${source}.`
   const contents: any[] = [{ text: prompt }]
-  if (youtubeVideoUrl) contents.push({ type: "video", uri: youtubeVideoUrl })
   if (sourceText.trim()) contents.push({ text: sourceText.slice(0, 45000) })
   const raw = await geminiGenerate(contents, apiKey, true)
   let parsed: Record<string, unknown>
@@ -112,7 +152,7 @@ async function makeMap(sourceText: string, apiKey: string, source: "audio" | "ly
     section_number: Number.isFinite(Number(s.section_number)) ? Number(s.section_number) : 1,
     repeat_count: Math.max(1, Math.min(99, Number.isFinite(Number(s.repeat_count)) ? Math.floor(Number(s.repeat_count)) : 1)),
     confidence: ["high", "medium", "low"].includes(s.confidence || "") ? s.confidence : "low",
-    notes: null,
+    notes: typeof s.notes === "string" ? s.notes.slice(0, 500) : null,
   })).filter((s: Section) => s.section_type) : []
   return { title: typeof parsed.title === "string" ? parsed.title.slice(0, 200) : null, artist: typeof parsed.artist === "string" ? parsed.artist.slice(0, 200) : null, sections }
 }
@@ -239,21 +279,23 @@ Deno.serve(async req => {
         const supadataKey = Deno.env.get("SUPADATA_API_KEY")
         if (!job.source_url || !videoId(job.source_url)) return json({ error: "O link do YouTube desta análise é inválido." }, 400)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "acquiring_source", progress_detail: "Obtendo transcrição do YouTube...", updated_by: user.id }).eq("id", jobId)
+        const metadata = await getYoutubeMetadata(job.source_url)
         let videoTranscript = ""
         if (supadataKey) {
           try { videoTranscript = await getSupadataTranscript(job.source_url, supadataKey) }
           catch { videoTranscript = "" }
         }
-        if (suppliedLyrics && videoTranscript) {
-          sourceText = "LETRA FORNECIDA PELO USUÁRIO (APOIO PARA IDENTIFICAR AS PARTES CANTADAS):\\n" + suppliedLyrics + "\\n\\nTRANSCRIÇÃO AUTOMÁTICA DO VÍDEO (APOIO):\\n" + videoTranscript
-          sourceKind = "video_lyrics"
-        } else if (suppliedLyrics) {
-          sourceText = "LETRA FORNECIDA PELO USUÁRIO (APOIO PARA IDENTIFICAR AS PARTES CANTADAS):\\n" + suppliedLyrics
-          sourceKind = "video_lyrics"
-        } else {
-          sourceText = videoTranscript ? "TRANSCRIÇÃO AUTOMÁTICA DO VÍDEO (APOIO):\\n" + videoTranscript : ""
-          sourceKind = "video"
-        }
+        const cifra = await searchCifraClub(metadata.title, metadata.artist)
+        sourceText = [
+          "REFERÊNCIA OBRIGATÓRIA — VÍDEO DO YOUTUBE: " + metadata.url,
+          "TÍTULO EXTRAÍDO DO YOUTUBE: " + metadata.title,
+          "ARTISTA/CANAL DO YOUTUBE: " + metadata.artist,
+          "DESCRIÇÃO DO VÍDEO: " + (metadata.description || "não disponível"),
+          suppliedLyrics ? "LETRA FORNECIDA PELO USUÁRIO (APOIO):\\n" + suppliedLyrics : "",
+          videoTranscript ? "TRANSCRIÇÃO AUTOMÁTICA (APOIO):\\n" + videoTranscript : "",
+          cifra,
+        ].filter(Boolean).join("\\n\\n").slice(0, 45000)
+        sourceKind = "video_lyrics"
       } else if (body.action === "analyze_audio") {
         const audioPath = typeof body.audio_path === "string" ? body.audio_path : ""
         if (!audioPath || !audioPath.startsWith(`${jobId}/`)) return json({ error: "Arquivo de áudio inválido para esta análise." }, 400)
