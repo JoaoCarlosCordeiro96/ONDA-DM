@@ -24,7 +24,14 @@ function videoId(value: string): string | null {
 async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = false): Promise<string> {
   const input = contents.map((part: any) => {
     if (part.text) return { type: "text", text: part.text }
-    if (part.fileData?.fileUri) return { type: "file", uri: part.fileData.fileUri, mime_type: part.fileData.mimeType }
+    if (part.fileData?.fileUri) {
+      const mimeType = String(part.fileData.mimeType || "").toLowerCase()
+      const mediaType = mimeType.startsWith("audio/") ? "audio"
+        : mimeType.startsWith("video/") ? "video"
+        : mimeType.startsWith("image/") ? "image"
+        : "document"
+      return { type: mediaType, uri: part.fileData.fileUri, mime_type: mimeType }
+    }
     return part
   })
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
