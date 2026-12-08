@@ -305,6 +305,8 @@ Deno.serve(async req => {
       const apiKey = Deno.env.get("GEMINI_API_KEY")
       if (!apiKey) return json({ error: "A chave GEMINI_API_KEY não está configurada nos Secrets do Supabase." }, 500)
       let sourceText = ""
+      let referenceTitle = job.source_title || ""
+      let referenceArtist = job.source_artist || ""
       let sourceKind: "audio" | "lyrics" | "video" = "lyrics"
       if (body.action === "analyze_youtube") {
         const suppliedLyrics = typeof body.transcript === "string" ? body.transcript.trim() : ""
@@ -313,6 +315,8 @@ Deno.serve(async req => {
         if (!job.source_url || !videoId(job.source_url)) return json({ error: "O link do YouTube desta análise é inválido." }, 400)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "acquiring_source", progress_detail: "Obtendo transcrição do YouTube...", updated_by: user.id }).eq("id", jobId)
         const metadata = await getYoutubeMetadata(job.source_url)
+        referenceTitle = metadata.title
+        referenceArtist = metadata.artist
         let videoTranscript = ""
         if (supadataKey) {
           try { videoTranscript = await getSupadataTranscript(job.source_url, supadataKey) }
@@ -346,7 +350,7 @@ Deno.serve(async req => {
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Analisando a letra/transcrição...", updated_by: user.id }).eq("id", jobId)
       }
       if (!sourceText.trim() && sourceKind !== "video" && sourceKind !== "video_lyrics") throw new Error("Não foi possível obter uma transcrição utilizável.")
-      const learningExamples = await getLearningExamples(db, job.source_title || "", job.source_artist || "")
+      const learningExamples = await getLearningExamples(db, referenceTitle, referenceArtist)
       if (learningExamples) sourceText += "\n\n" + learningExamples
       const result = await makeMap(sourceText, apiKey, sourceKind, job.input_mode === "youtube" ? job.source_url : "")
       const { error: updateError } = await db.from("ai_song_map_jobs").update({
