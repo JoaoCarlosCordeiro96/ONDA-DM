@@ -145,8 +145,8 @@ async function searchCifraClub(title: string, artist: string): Promise<string> {
   return ""
 }
 function normalizeWords(value: string): string[] {
-  return value.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
-    .replace(/[^a-z0-9 ]/g, " ").split(/\\s+/).filter(word => word.length > 2)
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(word => word.length > 2)
 }
 
 async function getLearningExamples(db: any, title: string, artist: string): Promise<string> {
@@ -155,18 +155,29 @@ async function getLearningExamples(db: any, title: string, artist: string): Prom
       .select("source_title,source_artist,approved_sections")
       .order("approved_at", { ascending: false }).limit(60)
     if (error || !Array.isArray(data) || !data.length) return ""
-    const target = new Set([...normalizeWords(title), ...normalizeWords(artist)])
+
+    const targetTitle = new Set(normalizeWords(title))
+    const targetArtist = new Set(normalizeWords(artist))
+    const similarity = (target: Set<string>, candidate: Set<string>) =>
+      target.size ? [...target].filter(word => candidate.has(word)).length / target.size : 0
+
     const ranked = data.map((example: any) => {
-      const words = new Set([...normalizeWords(String(example.source_title || "")), ...normalizeWords(String(example.source_artist || ""))])
-      const overlap = [...target].filter(word => words.has(word)).length
-      return { example, score: target.size ? overlap / target.size : 0 }
-    }).filter((item: any) => item.score >= 0.35)
+      const exampleTitle = new Set(normalizeWords(String(example.source_title || "")))
+      const exampleArtist = new Set(normalizeWords(String(example.source_artist || "")))
+      const titleScore = similarity(targetTitle, exampleTitle)
+      const artistScore = similarity(targetArtist, exampleArtist)
+      return { example, score: Math.max(titleScore, artistScore) }
+    }).filter((item: any) => item.score >= 0.5)
       .sort((a: any, b: any) => b.score - a.score).slice(0, 3)
+
     if (!ranked.length) return ""
-    return "EXEMPLOS DE MAPAS REVISADOS E PUBLICADOS POR ADMINISTRADORES (referência de padrão estrutural; não copiar se a gravação atual divergir):\\n" +
+    console.log("AI_LEARNING_EXAMPLES_SELECTED", ranked.map(({ example }: any) => ({
+      title: example.source_title, artist: example.source_artist,
+    })))
+    return "EXEMPLOS DE MAPAS REVISADOS E PUBLICADOS POR ADMINISTRADORES (referência de padrão estrutural; não copiar se a gravação atual divergir):\n" +
       ranked.map(({ example }: any) => JSON.stringify({
         title: example.source_title, artist: example.source_artist, approved_sections: example.approved_sections,
-      })).join("\\n")
+      })).join("\n")
   } catch (error) {
     console.error("AI_LEARNING_EXAMPLES_ERROR", error)
     return ""
