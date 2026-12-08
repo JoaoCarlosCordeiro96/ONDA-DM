@@ -58,9 +58,12 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
   return text
 }
 
-async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics") {
-  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Quando houver letra fornecida pelo usuário junto com transcrição automática do vídeo, trate a letra fornecida como fonte principal para reconhecer versos, pré-refrões, refrões e ponte; use a transcrição automática apenas como complemento e para confirmar repetições. Não invente partes instrumentais sem evidência explícita. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.`
-  const raw = await geminiGenerate([{ text: prompt }, { text: sourceText.slice(0, 45000) }], apiKey, true)
+async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics", youtubeVideoUrl = "") {
+  const prompt = `Você é um assistente de análise estrutural de músicas para músicos. Use SOMENTE as evidências do material fornecido. Não crie letras, acordes, timestamps ou partes instrumentais sem evidência explícita. Identifique seções na ordem cronológica, repetindo cada ocorrência (não agrupe refrões repetidos). Use nomes curtos em português como Introdução, Verso, Pré-refrão, Refrão, Ponte, Pós-refrão, Interlúdio, Solo e Final. Numere ocorrências repetidas por tipo. Quando um vídeo do YouTube for fornecido, ASSISTA E OUÇA DIRETAMENTE O VÍDEO: o áudio real é a fonte principal para identificar introduções instrumentais, versos, refrões, pontes, interlúdios, solos, pausas, repetições, viradas e finalizações. Não dependa apenas da transcrição. Use letra/transcrição apenas como apoio para identificar as partes cantadas. Se a fonte for apenas letra/transcrição, não deduza seções instrumentais e use confiança baixa ou média quando a forma não estiver clara. Não invente partes instrumentais sem evidência explícita. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Em repeat_count, informe quantas vezes a seção deve ser executada; use 1 quando não houver indicação explícita de repetição. Fonte: ${source}.`
+  const contents: any[] = [{ text: prompt }]
+  if (youtubeVideoUrl) contents.push({ type: "video", uri: youtubeVideoUrl })
+  if (sourceText.trim()) contents.push({ text: sourceText.slice(0, 45000) })
+  const raw = await geminiGenerate(contents, apiKey, true)
   let parsed: Record<string, unknown>
   try { parsed = JSON.parse(raw) } catch { throw new Error("O Gemini retornou uma estrutura inválida. Tente novamente.") }
   const sections = Array.isArray(parsed.sections) ? parsed.sections.slice(0, 100).map((s: Section) => ({
@@ -198,18 +201,16 @@ Deno.serve(async req => {
         let videoTranscript = ""
         if (supadataKey) {
           try { videoTranscript = await getSupadataTranscript(job.source_url, supadataKey) }
-          catch (error) {
-            if (!suppliedLyrics) throw error
-          }
+          catch { videoTranscript = "" }
         }
         if (suppliedLyrics && videoTranscript) {
-          sourceText = "LETRA FORNECIDA PELO USUÁRIO (FONTE PRINCIPAL):\n" + suppliedLyrics + "\n\nTRANSCRIÇÃO AUTOMÁTICA DO VÍDEO (FONTE COMPLEMENTAR):\n" + videoTranscript
+          sourceText = "LETRA FORNECIDA PELO USUÁRIO (APOIO PARA IDENTIFICAR AS PARTES CANTADAS):\\n" + suppliedLyrics + "\\n\\nTRANSCRIÇÃO AUTOMÁTICA DO VÍDEO (APOIO):\\n" + videoTranscript
           sourceKind = "video_lyrics"
         } else if (suppliedLyrics) {
-          sourceText = "LETRA FORNECIDA PELO USUÁRIO (ÚNICA FONTE DISPONÍVEL):\n" + suppliedLyrics
+          sourceText = "LETRA FORNECIDA PELO USUÁRIO (APOIO PARA IDENTIFICAR AS PARTES CANTADAS):\\n" + suppliedLyrics
           sourceKind = "video_lyrics"
         } else {
-          sourceText = videoTranscript
+          sourceText = videoTranscript ? "TRANSCRIÇÃO AUTOMÁTICA DO VÍDEO (APOIO):\\n" + videoTranscript : ""
           sourceKind = "video"
         }
       } else if (body.action === "analyze_audio") {
@@ -228,8 +229,8 @@ Deno.serve(async req => {
         if (sourceText.length > 45000) return json({ error: "O texto ultrapassa o limite de 45 mil caracteres." }, 413)
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Analisando a letra/transcrição...", updated_by: user.id }).eq("id", jobId)
       }
-      if (!sourceText.trim()) throw new Error("Não foi possível obter uma transcrição utilizável.")
-      const result = await makeMap(sourceText, apiKey, sourceKind)
+      if (!sourceText.trim() && sourceKind !== "video" && sourceKind !== "video_lyrics") throw new Error("Não foi possível obter uma transcrição utilizável.")
+      const result = await makeMap(sourceText, apiKey, sourceKind, job.input_mode === "youtube" ? job.source_url : "")
       const { error: updateError } = await db.from("ai_song_map_jobs").update({
         source_title: result.title || job.source_title, source_artist: result.artist || job.source_artist,
         map_sections: result.sections, analysis_source: sourceKind,
