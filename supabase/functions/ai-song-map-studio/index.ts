@@ -21,6 +21,14 @@ function videoId(value: string): string | null {
     return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null
   } catch { return null }
 }
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+function isTemporaryGeminiOverload(status: number, message: string): boolean {
+  const normalized = message.toLowerCase()
+  const overload = /high demand|overload|temporar|try again later|too many requests|rate.?limit|resource exhausted/.test(normalized)
+  return status === 500 || status === 502 || status === 503 || status === 504 || ((status === 429) && overload)
+}
+
 async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = false): Promise<string> {
   const input = contents.map((part: any) => {
     if (part.text) return { type: "text", text: part.text }
@@ -34,28 +42,61 @@ async function geminiGenerate(contents: unknown[], apiKey: string, jsonMode = fa
     }
     return part
   })
-  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-    body: JSON.stringify({
-      model: "gemini-3.5-flash-lite",
-      input,
-      store: false,
-      ...(jsonMode ? { response_format: { type: "text", mime_type: "application/json" } } : {}),
-    }),
-  })
-  const payload = await response.json()
-  if (!response.ok) {
-    if (response.status === 429) throw new Error("Limite gratuito do Gemini atingido. Aguarde a renovação ou consulte os limites do projeto no AI Studio.")
-    if (response.status === 401 || response.status === 403) throw new Error("A chave GEMINI_API_KEY foi recusada. Confira a chave e o projeto no Google AI Studio.")
-    throw new Error(payload?.error?.message || "Falha ao consultar o Gemini.")
+
+  const models = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]
+  let lastOverloadMessage = ""
+  for (let modelIndex = 0; modelIndex < models.length; modelIndex++) {
+    const model = models[modelIndex]
+    const attempts = 2
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      let response: Response
+      let payload: any
+      try {
+        response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body: JSON.stringify({
+            model,
+            input,
+            store: false,
+            ...(jsonMode ? { response_format: { type: "text", mime_type: "application/json" } } : {}),
+          }),
+        })
+        payload = await response.json().catch(() => ({}))
+      } catch (error) {
+        lastOverloadMessage = error instanceof Error ? error.message : "Falha de conexão com o Gemini."
+        if (attempt + 1 < attempts) {
+          await wait(attempt === 0 ? 900 : 1800)
+          continue
+        }
+        break
+      }
+
+      if (response.ok) {
+        const text = typeof payload?.output_text === "string" ? payload.output_text.trim() : Array.isArray(payload?.steps) ? payload.steps.filter((step: any) => step?.type === "model_output").flatMap((step: any) => Array.isArray(step.content) ? step.content : []).filter((part: any) => part?.type === "text").map((part: any) => part.text || "").join("").trim() : ""
+        if (!text) {
+          const status = payload?.status || "desconhecido"
+          throw new Error("O Gemini não retornou texto. Status da interação: " + status + ".")
+        }
+        return text
+      }
+
+      const message = String(payload?.error?.message || "Falha ao consultar o Gemini.")
+      if (response.status === 401 || response.status === 403) {
+        throw new Error("A chave GEMINI_API_KEY foi recusada. Confira a chave e o projeto no Google AI Studio.")
+      }
+      if (response.status === 429 && !isTemporaryGeminiOverload(response.status, message)) {
+        throw new Error("Limite de uso do Gemini atingido. Aguarde a renovação da cota ou consulte os limites do projeto no AI Studio. Detalhe: " + message)
+      }
+      if (!isTemporaryGeminiOverload(response.status, message)) throw new Error(message)
+
+      lastOverloadMessage = message
+      if (attempt + 1 < attempts) await wait(attempt === 0 ? 900 : 1800)
+    }
+    // Only switch models after both attempts on the current model fail from a temporary overload.
   }
-  const text = typeof payload?.output_text === "string" ? payload.output_text.trim() : Array.isArray(payload?.steps) ? payload.steps.filter((step: any) => step?.type === "model_output").flatMap((step: any) => Array.isArray(step.content) ? step.content : []).filter((part: any) => part?.type === "text").map((part: any) => part.text || "").join("").trim() : ""
-  if (!text) {
-    const status = payload?.status || "desconhecido"
-    throw new Error("O Gemini não retornou texto. Status da interação: " + status + ".")
-  }
-  return text
+
+  throw new Error("O Gemini está temporariamente sobrecarregado nos modelos principal e alternativo. O ONDA DM tentou novamente automaticamente, mantendo o vídeo do YouTube como entrada de análise. Aguarde alguns minutos e tente outra vez. Detalhe: " + lastOverloadMessage)
 }
 
 async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics", youtubeVideoUrl = "") {
