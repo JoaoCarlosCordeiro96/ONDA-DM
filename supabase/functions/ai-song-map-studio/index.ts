@@ -144,6 +144,35 @@ async function searchCifraClub(title: string, artist: string): Promise<string> {
   } catch { /* fonte indisponível; continua sem cifra */ }
   return ""
 }
+function normalizeWords(value: string): string[] {
+  return value.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[^a-z0-9 ]/g, " ").split(/\\s+/).filter(word => word.length > 2)
+}
+
+async function getLearningExamples(db: any, title: string, artist: string): Promise<string> {
+  try {
+    const { data, error } = await db.from("ai_song_map_examples")
+      .select("source_title,source_artist,approved_sections")
+      .order("approved_at", { ascending: false }).limit(60)
+    if (error || !Array.isArray(data) || !data.length) return ""
+    const target = new Set([...normalizeWords(title), ...normalizeWords(artist)])
+    const ranked = data.map((example: any) => {
+      const words = new Set([...normalizeWords(String(example.source_title || "")), ...normalizeWords(String(example.source_artist || ""))])
+      const overlap = [...target].filter(word => words.has(word)).length
+      return { example, score: target.size ? overlap / target.size : 0 }
+    }).filter((item: any) => item.score >= 0.35)
+      .sort((a: any, b: any) => b.score - a.score).slice(0, 3)
+    if (!ranked.length) return ""
+    return "EXEMPLOS DE MAPAS REVISADOS E PUBLICADOS POR ADMINISTRADORES (referência de padrão estrutural; não copiar se a gravação atual divergir):\\n" +
+      ranked.map(({ example }: any) => JSON.stringify({
+        title: example.source_title, artist: example.source_artist, approved_sections: example.approved_sections,
+      })).join("\\n")
+  } catch (error) {
+    console.error("AI_LEARNING_EXAMPLES_ERROR", error)
+    return ""
+  }
+}
+
 async function makeMap(sourceText: string, apiKey: string, source: "audio" | "lyrics" | "video" | "video_lyrics", youtubeVideoUrl = "") {
   const prompt = `Você é o organizador de mapas musicais do ONDA DM. A referência obrigatória é a gravação específica do YouTube enviada pelo usuário. Use título, artista e descrição extraídos desse vídeo para localizar materiais complementares. Cifras e letras de outros sites são apenas apoio: não presuma que outra versão tenha a mesma estrutura da gravação enviada. Organize somente seções sustentadas pelas evidências fornecidas, na ordem cronológica, registrando cada ocorrência separadamente. Identifique Introdução, Verso, Pré-refrão, Refrão, Pós-refrão, Ponte, Interlúdio, Solo, Instrumental e Final quando existirem. Identifique partes instrumentais apenas com evidência clara. Não invente seções, repetições ou detalhes. Não retorne acordes, tonalidade, BPM, notas, timestamps nem letras. Em notes, explique brevemente a evidência e sua origem (YouTube, cifra, letra ou inferência). Se fontes divergirem, priorize a referência do YouTube e reduza a confiança. Se não houver evidência suficiente, retorne sections vazio. Retorne APENAS JSON: { "title": string|null, "artist": string|null, "sections": [{ "section_type": string, "section_number": number, "repeat_count": number, "confidence": "high"|"medium"|"low", "notes": string }] }. Fonte: ${source}.`
   const contents: any[] = [{ text: prompt }]
@@ -317,6 +346,8 @@ Deno.serve(async req => {
         await db.from("ai_song_map_jobs").update({ status: "processing", stage: "analyzing", progress_detail: "Analisando a letra/transcrição...", updated_by: user.id }).eq("id", jobId)
       }
       if (!sourceText.trim() && sourceKind !== "video" && sourceKind !== "video_lyrics") throw new Error("Não foi possível obter uma transcrição utilizável.")
+      const learningExamples = await getLearningExamples(db, job.source_title || "", job.source_artist || "")
+      if (learningExamples) sourceText += "\n\n" + learningExamples
       const result = await makeMap(sourceText, apiKey, sourceKind, job.input_mode === "youtube" ? job.source_url : "")
       const { error: updateError } = await db.from("ai_song_map_jobs").update({
         source_title: result.title || job.source_title, source_artist: result.artist || job.source_artist,
@@ -342,6 +373,7 @@ Deno.serve(async req => {
       }))
       if (clean.some(section => !section.section_type)) return json({ error: "Toda seção precisa ter um nome." }, 400)
       const patch = {
+        original_map_sections: job.original_map_sections || job.map_sections,
         source_title: typeof body.source_title === "string" ? body.source_title.trim().slice(0, 200) : job.source_title,
         source_artist: typeof body.source_artist === "string" ? body.source_artist.trim().slice(0, 200) : job.source_artist,
         map_sections: clean, status: "manual_edit", stage: "review", updated_by: user.id, updated_at: new Date().toISOString(),
@@ -401,7 +433,13 @@ Deno.serve(async req => {
         throw publishError || new Error("A música foi criada, mas não foi possível finalizar a análise.")
       }
       await db.from("ai_song_map_events").insert({ job_id: jobId, actor_id: user.id, event_type: "approved" })
-      return json({ success: true, song_id: song.id, status: publishedJob.status })
+      const { error: learningError } = await db.from("ai_song_map_examples").upsert({
+        job_id: jobId, source_url: job.source_url, source_title: finalTitle, source_artist: finalArtist,
+        original_sections: job.original_map_sections || job.map_sections || [],
+        approved_sections: cleanSections, approved_by: user.id, approved_at: new Date().toISOString(),
+      }, { onConflict: "job_id" })
+      if (learningError) console.error("AI_LEARNING_EXAMPLE_SAVE_ERROR", learningError)
+      return json({ success: true, song_id: song.id, status: publishedJob.status, learning_example_saved: !learningError })
     }
     return json({ error: "Ação não reconhecida." }, 400)
   } catch (error) {
