@@ -212,7 +212,7 @@ export default function App() {
     await persistSectionOrder(ordered);setSectionNumber('')
   }
   async function addSection(e:FormEvent<HTMLFormElement>){e.preventDefault();await createSectionAt(sections.length)}
-  async function updateSetlistSection(id:string,notes:string){setLiveSections(prev=>prev.map(section=>section.id===id?{...section,notes:notes||null}:section))}
+  function updateSetlistSection(id:string,notes:string){setLiveSections(prev=>prev.map(section=>section.id===id?{...section,notes}:section))}
   async function updateSectionRepeat(id:string,repeat_count:number){const value=Math.max(1,Math.min(99,Math.floor(repeat_count)||1));setSections(prev=>prev.map(section=>section.id===id?{...section,repeat_count:value}:section))}
   async function updateSetlistRepeat(id:string,repeat_count:number){const value=Math.max(1,Math.min(99,Math.floor(repeat_count)||1));setLiveSections(prev=>prev.map(section=>section.id===id?{...section,repeat_count:value}:section))}
   async function removeSection(id:string){
