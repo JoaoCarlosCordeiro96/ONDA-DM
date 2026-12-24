@@ -212,7 +212,7 @@ export default function App() {
     await persistSectionOrder(ordered);setSectionNumber('')
   }
   async function addSection(e:FormEvent<HTMLFormElement>){e.preventDefault();await createSectionAt(sections.length)}
-  async function updateSetlistSection(id:string,notes:string){setLiveSections(prev=>prev.map(section=>section.id===id?{...section,notes:notes.trim()||null}:section))}
+  async function updateSetlistSection(id:string,notes:string){setLiveSections(prev=>prev.map(section=>section.id===id?{...section,notes:notes||null}:section))}
   async function updateSectionRepeat(id:string,repeat_count:number){const value=Math.max(1,Math.min(99,Math.floor(repeat_count)||1));setSections(prev=>prev.map(section=>section.id===id?{...section,repeat_count:value}:section))}
   async function updateSetlistRepeat(id:string,repeat_count:number){const value=Math.max(1,Math.min(99,Math.floor(repeat_count)||1));setLiveSections(prev=>prev.map(section=>section.id===id?{...section,repeat_count:value}:section))}
   async function removeSection(id:string){
@@ -249,11 +249,22 @@ export default function App() {
     const parts=liveSections.filter(section=>section.setlist_song_id===songId)
     setBusy(true);setNotice('')
     try{
+      const savedParts:LiveSection[]=[]
       for(const section of parts){
-        const {error}=await supabase.from('setlist_song_sections').update({repeat_count:Math.max(1,Math.min(99,Math.floor(section.repeat_count)||1)),notes:section.notes?.trim()||null}).eq('id',section.id)
+        const {data,error}=await supabase.from('setlist_song_sections')
+          .update({
+            repeat_count:Math.max(1,Math.min(99,Math.floor(section.repeat_count)||1)),
+            notes:section.notes?.trim()||null
+          })
+          .eq('id',section.id)
+          .select('id,setlist_song_id,section_type,section_number,position,repeat_count,notes')
+          .single()
         if(error)throw error
+        if(!data)throw new Error('O banco não retornou a seção atualizada.')
+        savedParts.push(data as LiveSection)
       }
-      setNotice('Mapa e comentários salvos somente neste setlist.')
+      setLiveSections(prev=>prev.map(section=>savedParts.find(saved=>saved.id===section.id)||section))
+      setNotice('Mapa e comentários salvos somente neste setlist. As anotações também estarão disponíveis no Play ao Vivo.')
     }catch(err){setNotice('Não foi possível salvar as alterações deste setlist: '+(err instanceof Error?err.message:'erro inesperado'))}
     finally{setBusy(false)}
   }
